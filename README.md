@@ -28,6 +28,8 @@ when your account has another id.
   queue, play now, play next or add to the queue.
 - **`apple_music.play_radio`**: play an internet radio stream on Sonos speakers,
   named like a station in the Sonos app.
+- **`apple_music.play_artist_radio`**: play an endless radio station of an artist,
+  through Music Assistant.
 - **`apple_music.search`**: search the catalog and get the matches back, for
   scripts and AI voice assistants.
 
@@ -39,7 +41,8 @@ when your account has another id.
 - At least one Apple Music song, album or playlist in your Sonos favorites. The
   integration reads the account to play with from it.
 - Optional: [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/)
-  with its Apple Music provider, to find the playlists of the Apple Music catalog.
+  with its Apple Music provider and its Sonos provider, to find the playlists of
+  the Apple Music catalog, to show your favorite playlists and to play artist radio.
 
 No Apple Developer account or password is needed. Searching uses Apple's public
 iTunes Search API, the charts come from Apple's public RSS feeds.
@@ -67,7 +70,9 @@ country of your Apple Music account. The country decides the catalog and charts.
 ### Dashboard card
 
 The integration adds the card to every dashboard, there is no resource to add.
-Add a card, pick **Apple Music**, or add it in YAML:
+Add a card and pick **Apple Music**. The visual editor sets every option: the
+speakers, the height, groups, radio stations and the line-in button. Or add it in
+YAML:
 
 ```yaml
 type: custom:apple-music-card
@@ -102,12 +107,15 @@ line_in:
 The card shows what plays on the chosen speaker, with buttons to shuffle, pause and
 skip, a search box, your playlists, and the top songs and albums. Tap a song to play it right away, or ⋮ to play it next,
 add it to the queue or replace the queue. Playlists, albums and artists open, with
-buttons to play them. Searching finds your playlists too, and with Music Assistant
+buttons to play them. With Music Assistant an artist also has a **Radio** button
+that plays the artist's station. Searching finds your playlists too, and with Music Assistant
 the playlists of the whole catalog. The card remembers the speaker
 per browser.
 
-**Playlists** are the Apple Music playlists in your Sonos favorites. To add one,
-give it a heart in the Sonos app: the card reads the favorites every time. The
+**Playlists** are the Apple Music playlists in your Sonos favorites, followed by
+all Apple Music playlists marked as favorite in Music Assistant, if it is installed.
+To add one, give it a heart in the Sonos app or in Music Assistant: the card reads
+the favorites every time. The
 button next to the tabs shows them as tiles or as a list, which the card remembers
 per browser.
 
@@ -142,8 +150,18 @@ Home Assistant app it always works. Without it you type to Assist instead.
 Apple's public search knows no playlists. When [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/)
 runs with its Apple Music provider, the card's search and the voice commands that
 ask for a playlist find the playlists of the Apple Music catalog through it, like
-"Oasis essentials". Music Assistant only searches: the playlists play on Sonos the
-way the Sonos app plays them. Without it nothing changes.
+"Oasis essentials". All Apple Music playlists you marked as favorite in Music
+Assistant show in the card's playlists and play by voice by name, like those in the
+Sonos favorites. Those playlists play on Sonos the way the Sonos app plays them.
+
+Music Assistant also plays **artist radio**: an endless station of songs by the
+artist and by artists like them, from its radio mode. Use the **Radio** button on
+an artist in the card, say "speel Oasis radio in de keuken", or call
+`apple_music.play_artist_radio`. Music Assistant plays it on its own player for the
+Sonos speaker, so add the Sonos provider in Music Assistant too. It is not Apple's
+own artist station, which Sonos cannot start from a link.
+
+Without Music Assistant nothing changes, and "Oasis radio" plays like any search.
 
 ### Media browser
 
@@ -209,6 +227,17 @@ data:
   name: Qmusic
 ```
 
+Play the endless radio station of an artist through Music Assistant, by name or by
+artist link:
+
+```yaml
+action: apple_music.play_artist_radio
+target:
+  entity_id: media_player.keuken
+data:
+  query: Oasis
+```
+
 Search:
 
 ```yaml
@@ -236,6 +265,7 @@ tell Assist what to play and where:
 | speel het nummer Wonderwall van Oasis in de keuken | play the song Wonderwall by Oasis in the kitchen | a song |
 | speel muziek van Stromae in de keuken | play music by Stromae in the kitchen | the top songs of an artist |
 | speel de afspeellijst Koffietentje in de keuken | play the playlist Koffietentje in the kitchen | a playlist from your Sonos favorites, or with Music Assistant from the catalog |
+| speel Oasis radio in de keuken, speel de radio van Oasis in de keuken | play Oasis radio in the kitchen | the endless station of an artist, with Music Assistant |
 
 Name a speaker, or an area to play on all its exposed Sonos speakers, grouped. The
 names and aliases of speakers and areas all work, so add an alias like "Woonkamer"
@@ -260,11 +290,13 @@ alone, by the sentences and by the tool.
   `apple_music.play`.
 - Without an Apple Developer account there is no access to your library, so
   searching finds songs, albums and artists, not playlists, unless Music Assistant
-  finds those. Save your own playlists as Sonos favorites to find them in the card
+  finds those. Save your own playlists as Sonos favorites, or as favorites in Music
+  Assistant, to find them in the card
   and by voice, or play them by link. The card does not show the songs of a
   playlist.
-- Artist radio stations are not supported, playing an artist plays their most
-  popular songs.
+- Artist radio needs Music Assistant, and is its own radio mode rather than
+  Apple's artist station. Without it, playing an artist plays their most popular
+  songs.
 - Apple's chart feeds go down now and then. The media browser then shows the last
   charts it loaded.
 

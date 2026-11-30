@@ -193,6 +193,50 @@ async def test_playlists(hass_ws_client: WebSocketGenerator) -> None:
 
 
 @pytest.mark.usefixtures("players")
+async def test_playlists_music_assistant(
+    hass_ws_client: WebSocketGenerator, music_assistant_favorites: MagicMock
+) -> None:
+    """Test the card gets all Apple Music favorites of Music Assistant too."""
+    response = await _send(
+        hass_ws_client, type="apple_music/playlists", entity_id=SONOS_PLAYER
+    )
+
+    items = response["result"]["items"]
+    assert _names(items) == [
+        "Old account playlist",
+        "Current account playlist",
+        "Older account playlist",
+        "Zondagochtend",
+        "Mijn mix",
+        "Feest",
+    ]
+    assert items[4]["url"] == "https://music.apple.com/library/playlist/p.MijnMix1"
+    assert items[3]["artwork_url"] == (
+        "https://is1-ssl.mzstatic.com/image/thumb/Zondagochtend/600x600bb.jpg"
+    )
+    # Every page of favorites, two at a time.
+    calls = music_assistant_favorites.music.get_library_playlists.call_args_list
+    assert [call.kwargs["offset"] for call in calls] == [0, 2, 4, 6]
+    assert all(call.kwargs["favorite"] for call in calls)
+
+
+@pytest.mark.usefixtures("players")
+async def test_playlists_music_assistant_failed(
+    hass_ws_client: WebSocketGenerator, music_assistant_favorites: MagicMock
+) -> None:
+    """Test the Sonos favorites still show when Music Assistant fails."""
+    music_assistant_favorites.music.get_library_playlists.side_effect = ConnectionError(
+        "Music Assistant is not connected"
+    )
+
+    response = await _send(
+        hass_ws_client, type="apple_music/playlists", entity_id=SONOS_PLAYER
+    )
+
+    assert len(response["result"]["items"]) == 3
+
+
+@pytest.mark.usefixtures("players")
 async def test_playlists_of_other_speaker(hass_ws_client: WebSocketGenerator) -> None:
     """Test only Sonos speakers have playlists."""
     response = await _send(

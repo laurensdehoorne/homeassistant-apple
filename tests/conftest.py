@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.homeassistant.exposed_entities import (
@@ -118,6 +118,7 @@ async def setup_integration(
 def soco() -> MagicMock:
     """Return the SoCo instance of the Sonos speaker, with a queue of 5 tracks."""
     soco = MagicMock()
+    soco.uid = "RINCON_1"
     soco.contentDirectory.Browse.return_value = {
         "Result": load_text("sonos_favorites.xml")
     }
@@ -214,3 +215,83 @@ def music_assistant(hass: HomeAssistant) -> Generator[list[ServiceCall]]:
     yield searches
     # Keep Home Assistant from unloading it with the real Music Assistant integration.
     entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+@pytest.fixture
+def music_assistant_radio(
+    hass: HomeAssistant,
+    music_assistant: list[ServiceCall],  # noqa: ARG001 # pylint: disable=unused-argument
+) -> list[ServiceCall]:
+    """Give Music Assistant a player for each Sonos speaker, and its play action.
+
+    Return what it is asked to play.
+    """
+    registry = er.async_get(hass)
+    for unique_id, object_id in (
+        ("RINCON_1", "keuken_ma"),
+        ("RINCON_2", "woonkamer_ma"),
+    ):
+        registry.async_get_or_create(
+            "media_player",
+            "music_assistant",
+            unique_id,
+            suggested_object_id=object_id,
+        )
+    plays: list[ServiceCall] = []
+
+    async def play_media(call: ServiceCall) -> None:
+        plays.append(call)
+
+    hass.services.async_register("music_assistant", "play_media", play_media)
+    return plays
+
+
+def _mass_playlist(
+    name: str, *mappings: tuple[str, str], available: bool = True
+) -> SimpleNamespace:
+    """Return a playlist like the Music Assistant client returns it."""
+    return SimpleNamespace(
+        name=name,
+        image=f"https://is1-ssl.mzstatic.com/image/thumb/{name}/300x300bb.jpg",
+        provider_mappings=[
+            SimpleNamespace(
+                provider_domain=domain, item_id=item_id, available=available
+            )
+            for domain, item_id in mappings
+        ],
+    )
+
+
+MASS_FAVORITES = [
+    # Also a Sonos favorite: it shows once.
+    _mass_playlist("Current account playlist", ("apple_music", "pl.bbb")),
+    _mass_playlist("Zondagochtend", ("apple_music", "pl.zondag")),
+    _mass_playlist("Spotify only", ("spotify", "37i9dQZF1DX0XUsuxWHRQd")),
+    _mass_playlist("Mijn mix", ("spotify", "abc"), ("apple_music", "p.MijnMix1")),
+    _mass_playlist("Gone", ("apple_music", "pl.gone"), available=False),
+    _mass_playlist("Feest", ("apple_music", "pl.feest")),
+]
+
+
+@pytest.fixture
+def music_assistant_favorites(
+    hass: HomeAssistant,
+    music_assistant: list[ServiceCall],  # noqa: ARG001 # pylint: disable=unused-argument
+) -> Generator[MagicMock]:
+    """Give Music Assistant favorite playlists, two at a time.
+
+    Return its client.
+    """
+    mass = MagicMock()
+
+    async def get_library_playlists(**kwargs: Any) -> list[SimpleNamespace]:
+        offset = kwargs["offset"]
+        return MASS_FAVORITES[offset : offset + kwargs["limit"]]
+
+    mass.music.get_library_playlists = AsyncMock(side_effect=get_library_playlists)
+    mass.get_media_item_image_url.side_effect = lambda item: item.image
+    entry = hass.config_entries.async_get_entry("mass")
+    assert entry is not None
+    entry.runtime_data = SimpleNamespace(mass=mass)
+    with patch("custom_components.apple_music.music_assistant.LIBRARY_PAGE", 2):
+        yield mass

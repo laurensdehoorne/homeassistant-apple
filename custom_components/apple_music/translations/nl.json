@@ -54,6 +54,15 @@
     },
     "sonos_error": {
       "message": "De Sonos-speaker kon het niet afspelen: {error}"
+    },
+    "not_an_artist": {
+      "message": "{url} is geen Apple Music-link naar een artiest."
+    },
+    "no_music_assistant": {
+      "message": "Artiestenradio heeft Music Assistant met zijn Apple Music-provider nodig."
+    },
+    "no_music_assistant_player": {
+      "message": "Music Assistant heeft geen speler voor de Sonos-speaker {speaker}. Voeg de Sonos-provider toe in Music Assistant."
     }
   },
   "selector": {
@@ -111,6 +120,20 @@
         "name": {
           "name": "Zender",
           "description": "De naam die de Sonos-app en Home Assistant voor de zender tonen. Zonder naam de link."
+        }
+      }
+    },
+    "play_artist_radio": {
+      "name": "Artiestenradio afspelen",
+      "description": "Speelt een eindeloos station van een artiest af op Sonos-speakers: nummers van de artiest en van gelijkaardige artiesten. Heeft Music Assistant met zijn Apple Music-provider nodig.",
+      "fields": {
+        "query": {
+          "name": "Artiest",
+          "description": "De naam van de artiest."
+        },
+        "url": {
+          "name": "Link",
+          "description": "Een Apple Music-link naar een artiest om het station van af te spelen in plaats van te zoeken, via Deel → Kopieer link."
         }
       }
     },

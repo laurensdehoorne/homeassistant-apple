@@ -162,6 +162,37 @@ async def test_play_playlist_music_assistant(
     assert _queued(soco) == [first]
 
 
+@pytest.mark.usefixtures("voice", "music_assistant_favorites")
+@pytest.mark.parametrize(
+    ("sentence", "answer", "first"),
+    [
+        (
+            "speel de afspeellijst zondagochtend op keuken",
+            "Ik speel de afspeellijst Zondagochtend op Keuken.",
+            "x-rincon-cpcontainer:1006206cplaylist%3apl.zondag?sid=204&flags=8300&sn=28",
+        ),
+        (
+            "speel mijn mix op keuken",
+            "Ik speel de afspeellijst Mijn mix op Keuken.",
+            (
+                "x-rincon-cpcontainer:1006206clibraryplaylist%3ap.MijnMix1"
+                "?sid=204&flags=8300&sn=28"
+            ),
+        ),
+    ],
+)
+async def test_play_favorite_music_assistant(
+    hass: HomeAssistant, soco: MagicMock, sentence: str, answer: str, first: str
+) -> None:
+    """Test the favorite playlists of Music Assistant play by name.
+
+    Its search would find other playlists.
+    """
+    assert await _say(hass, sentence) == answer
+
+    assert _queued(soco) == [first]
+
+
 @pytest.mark.usefixtures("voice")
 @pytest.mark.parametrize(
     "sentence",
@@ -174,6 +205,70 @@ async def test_play_without_music_assistant(
     assert (await _say(hass, sentence)).startswith("Ik speel")
 
     assert not music_assistant
+
+
+@pytest.mark.usefixtures("voice")
+@pytest.mark.parametrize(
+    ("sentence", "answer"),
+    [
+        ("speel stromae radio op keuken", "Ik speel de radio van Stromae op Keuken."),
+        (
+            "speel de radio van stromae in de keuken af",
+            "Ik speel de radio van Stromae op Keuken.",
+        ),
+    ],
+)
+async def test_play_artist_radio(
+    hass: HomeAssistant,
+    soco: MagicMock,
+    music_assistant_radio: list[ServiceCall],
+    sentence: str,
+    answer: str,
+) -> None:
+    """Test asking for the radio of an artist plays its station in Music Assistant."""
+    assert await _say(hass, sentence) == answer
+
+    assert [call.data["entity_id"] for call in music_assistant_radio] == [
+        ["media_player.keuken_ma"]
+    ]
+    assert music_assistant_radio[0].data["media_id"] == "apple_music://artist/270954369"
+    soco.clear_queue.assert_not_called()
+
+
+@pytest.mark.usefixtures("voice")
+async def test_play_artist_radio_in_english(
+    hass: HomeAssistant, music_assistant_radio: list[ServiceCall]
+) -> None:
+    """Test the English sentence and answer for the radio of an artist."""
+    answer = await _say(hass, "play stromae radio on keuken", language="en")
+
+    assert answer == "Playing Stromae radio on Keuken."
+    assert len(music_assistant_radio) == 1
+
+
+@pytest.mark.usefixtures("voice")
+async def test_radio_without_music_assistant(
+    hass: HomeAssistant, soco: MagicMock
+) -> None:
+    """Test without Music Assistant "Stromae radio" plays like before."""
+    assert (await _say(hass, "speel stromae radio op keuken")).startswith("Ik speel")
+
+    soco.clear_queue.assert_called_once()
+
+
+@pytest.mark.usefixtures("voice", "music_assistant_radio")
+async def test_radio_playlist_wins(hass: HomeAssistant, soco: MagicMock) -> None:
+    """Test a playlist with the name of a station plays the playlist."""
+    soco.contentDirectory.Browse.return_value = {
+        "Result": soco.contentDirectory.Browse.return_value["Result"].replace(
+            "Current account playlist", "Current account radio"
+        )
+    }
+
+    answer = await _say(hass, "speel current account radio op keuken")
+
+    assert answer == "Ik speel de afspeellijst Current account radio op Keuken."
+    assert _queued(soco) == [CURRENT_PLAYLIST]
 
 
 @pytest.mark.usefixtures("voice")

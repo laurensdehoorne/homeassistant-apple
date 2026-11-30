@@ -9,12 +9,18 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.apple_music.const import DOMAIN, LOOKUP_URL, SEARCH_URL
 
-from .conftest import CURRENT_TRACK, GROUPED_PLAYER, OTHER_PLAYER, SONOS_PLAYER
+from .conftest import (
+    ARTIST_ID,
+    CURRENT_TRACK,
+    GROUPED_PLAYER,
+    OTHER_PLAYER,
+    SONOS_PLAYER,
+)
 
 if TYPE_CHECKING:
     from unittest.mock import MagicMock
 
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, ServiceCall
     from pytest_homeassistant_custom_component.common import MockConfigEntry
     from pytest_homeassistant_custom_component.test_util.aiohttp import (
         AiohttpClientMocker,
@@ -371,6 +377,112 @@ async def test_play_radio_only_on_sonos(hass: HomeAssistant, soco: MagicMock) ->
 
     assert err.value.translation_key == "no_sonos_players"
     soco.play_uri.assert_not_called()
+
+
+async def _play_artist_radio(hass: HomeAssistant, **data: Any) -> Any:
+    """Call the artist radio action and return its response."""
+    return await hass.services.async_call(
+        DOMAIN,
+        "play_artist_radio",
+        {"entity_id": SONOS_PLAYER, **data},
+        blocking=True,
+        return_response=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"query": "stromae"},
+        {"url": f"https://music.apple.com/be/artist/stromae/{ARTIST_ID}"},
+    ],
+)
+async def test_play_artist_radio(
+    hass: HomeAssistant,
+    soco: MagicMock,
+    music_assistant_radio: list[ServiceCall],
+    data: dict[str, str],
+) -> None:
+    """Test Music Assistant plays the station of an artist on the speaker."""
+    response = await _play_artist_radio(hass, **data)
+
+    assert [call.data for call in music_assistant_radio] == [
+        {
+            "entity_id": ["media_player.keuken_ma"],
+            "media_id": f"apple_music://artist/{ARTIST_ID}",
+            "media_type": "artist",
+            "radio_mode": True,
+            "enqueue": "replace",
+        }
+    ]
+    assert response["items"][0]["id"] == ARTIST_ID
+    soco.clear_queue.assert_not_called()
+
+
+async def test_play_artist_radio_grouped(
+    hass: HomeAssistant, music_assistant_radio: list[ServiceCall]
+) -> None:
+    """Test grouped speakers get the station once, on their coordinator."""
+    await _play_artist_radio(
+        hass, entity_id=[SONOS_PLAYER, GROUPED_PLAYER], query="stromae"
+    )
+
+    assert music_assistant_radio[0].data["entity_id"] == ["media_player.keuken_ma"]
+
+
+async def test_play_artist_radio_without_music_assistant(hass: HomeAssistant) -> None:
+    """Test artist radio says it needs Music Assistant."""
+    with pytest.raises(HomeAssistantError) as err:
+        await _play_artist_radio(hass, query="stromae")
+
+    assert err.value.translation_key == "no_music_assistant"
+
+
+@pytest.mark.usefixtures("music_assistant")
+async def test_play_artist_radio_no_player(hass: HomeAssistant) -> None:
+    """Test artist radio says so when Music Assistant does not know the speaker."""
+    hass.services.async_register("music_assistant", "play_media", lambda _call: None)
+
+    with pytest.raises(HomeAssistantError) as err:
+        await _play_artist_radio(hass, query="stromae")
+
+    assert err.value.translation_key == "no_music_assistant_player"
+
+
+@pytest.mark.usefixtures("music_assistant_radio")
+@pytest.mark.parametrize(
+    ("data", "key"),
+    [
+        (
+            {"url": "https://music.apple.com/be/album/parachutes/1122782080"},
+            "not_an_artist",
+        ),
+        ({"url": "https://example.com/oasis"}, "not_an_artist"),
+        ({"entity_id": OTHER_PLAYER, "query": "stromae"}, "no_sonos_players"),
+    ],
+)
+async def test_play_artist_radio_invalid(
+    hass: HomeAssistant, data: dict[str, str], key: str
+) -> None:
+    """Test artist radio refuses other links and speakers of another brand."""
+    with pytest.raises(ServiceValidationError) as err:
+        await _play_artist_radio(hass, **data)
+
+    assert err.value.translation_key == key
+
+
+@pytest.mark.usefixtures("music_assistant_radio")
+async def test_play_artist_radio_no_results(
+    hass: HomeAssistant, mock_catalog: AiohttpClientMocker
+) -> None:
+    """Test artist radio says so when Apple Music knows no such artist."""
+    mock_catalog.clear_requests()
+    mock_catalog.get(SEARCH_URL, json={"resultCount": 0, "results": []})
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _play_artist_radio(hass, query="qwxz")
+
+    assert err.value.translation_key == "no_results"
 
 
 async def test_search(hass: HomeAssistant) -> None:

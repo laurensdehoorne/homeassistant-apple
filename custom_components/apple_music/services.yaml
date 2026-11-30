@@ -58,6 +58,22 @@ play_radio:
       selector:
         text:
 
+play_artist_radio:
+  target:
+    entity:
+      integration: sonos
+      domain: media_player
+  fields:
+    query:
+      example: "Oasis"
+      selector:
+        text:
+    url:
+      example: "https://music.apple.com/be/artist/oasis/512633"
+      selector:
+        text:
+          type: url
+
 search:
   fields:
     query:

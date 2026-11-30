@@ -36,6 +36,7 @@ from homeassistant.helpers.start import async_at_started
 from . import music_assistant, sonos
 from .api import AppleMusicCatalog, AppleMusicError, CatalogItem
 from .const import SEARCHABLE_KINDS, SONOS_DOMAIN, Kind
+from .helpers import async_playlists
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -64,6 +65,12 @@ _KINDS = tuple(
             ),
         ),
     )
+)
+# The radio station of an artist, like "Oasis radio" or "de radio van Oasis".
+_STATION = re.compile(
+    r"^(?:(?:de |het |the )?(?:radio|station|radiostation) (?:van|of|by) (.+)"
+    r"|(.+?) (?:radio|station|radiostation))$",
+    re.IGNORECASE,
 )
 # A song or album and its artist, like "Wonderwall van Oasis".
 _BY = re.compile(r"^(.+?) (?:van|by) (.+)$", re.IGNORECASE)
@@ -158,16 +165,22 @@ def async_get_targets(hass: HomeAssistant, assistant: str) -> list[Target]:
 
 @dataclass(frozen=True, slots=True)
 class Music:
-    """What to play for a query: a song, an album, an artist or a playlist."""
+    """What to play for a query: a song, an album, an artist or a playlist.
+
+    With station, an artist plays as an endless station through Music Assistant.
+    """
 
     kind: Kind
     name: str
     artist: str | None
     items: list[CatalogItem]
+    station: bool = False
 
     def describe(self, language: str) -> str:
         """Return what plays, to say it in a sentence."""
         dutch = language.startswith("nl")
+        if self.station:
+            return f"de radio van {self.name}" if dutch else f"{self.name} radio"
         if self.kind == Kind.PLAYLIST:
             return (
                 f"de afspeellijst {self.name}" if dutch else f"the playlist {self.name}"
@@ -190,6 +203,13 @@ def _parse(query: str) -> tuple[Kind | None, str]:
         if match := pattern.match(query):
             return kind, match.group(1)
     return None, query
+
+
+def _station(query: str) -> str | None:
+    """Return the artist whose radio station a query asks for, if it does."""
+    if match := _STATION.match(" ".join(query.split())):
+        return match.group(1) or match.group(2)
+    return None
 
 
 def _named(items: list[CatalogItem], name: str) -> CatalogItem | None:
@@ -271,6 +291,21 @@ async def _async_search_any(catalog: AppleMusicCatalog, term: str) -> Music:
     raise NothingFoundError
 
 
+async def _async_find_station(
+    hass: HomeAssistant, catalog: AppleMusicCatalog, query: str, entity_id: str
+) -> Music | None:
+    """Return the station of the artist a query asks for, if it asks for one."""
+    if (term := _station(query)) is None:
+        return None
+    # A playlist called "Chill radio" is not the station of Chill.
+    if _named(await async_playlists(hass, entity_id), query):
+        return None
+    if not (artists := await catalog.search(term, Kind.ARTIST, SEARCH_LIMIT)):
+        raise NothingFoundError
+    artist = _named(artists, term) or artists[0]
+    return Music(Kind.ARTIST, artist.name, None, [artist], station=True)
+
+
 async def async_find_music(
     hass: HomeAssistant,
     catalog: AppleMusicCatalog,
@@ -281,14 +316,22 @@ async def async_find_music(
     """Return the best match for a query, among the playlists and the catalog.
 
     The playlists are the Apple Music playlists in the Sonos favorites of the
-    household of entity_id. When the query asks for a playlist and none of them
-    has its name, Music Assistant searches the catalog, if it is installed. A kind
-    named in the query wins over the kind passed.
+    household of entity_id and the favorite playlists in Music Assistant. When the
+    query asks for a playlist and none of them has its name, Music Assistant
+    searches the catalog, if it is installed. A kind named in the query wins over
+    the kind passed. "Oasis radio" plays the station of the artist, when Music
+    Assistant is installed and no playlist has that name.
     """
+    if kind is None and music_assistant.can_play_radio(hass):
+        try:
+            if music := await _async_find_station(hass, catalog, query, entity_id):
+                return music
+        except AppleMusicError as err:
+            raise HomeAssistantError(str(err)) from err
     named, term = _parse(query)
     kind = named or kind
     if kind in (None, Kind.PLAYLIST):
-        playlists = await sonos.async_playlists(hass, entity_id)
+        playlists = await async_playlists(hass, entity_id)
         found = _playlist(playlists, term) if kind else _named(playlists, term)
         if found is None and kind == Kind.PLAYLIST:
             playlists = await music_assistant.async_search_playlists(
@@ -311,6 +354,11 @@ async def async_play_music(hass: HomeAssistant, target: Target, music: Music) ->
     """Play music on the speakers of a target, grouped so they play together."""
     entity_ids = list(target.entity_ids)
     await sonos.async_join(hass, entity_ids)
+    if music.station:
+        await music_assistant.async_play_artist_radio(
+            hass, sonos.async_coordinator_ids(hass, entity_ids), music.items[0].id
+        )
+        return
     await sonos.async_play(hass, entity_ids, music.items, MediaPlayerEnqueue.REPLACE)
 
 

@@ -8,7 +8,8 @@ const STRINGS = {
     volume_down: "Volume down",
     volume_up: "Volume up",
     playlists: "Playlists",
-    no_playlists: "There are no Apple Music playlists in your Sonos favorites. Add them in the Sonos app.",
+    no_playlists:
+      "There are no Apple Music playlists in your Sonos favorites or Music Assistant favorites. Add them in the Sonos app or in Music Assistant.",
     top_songs: "Top songs",
     top_albums: "Top albums",
     songs: "Songs",
@@ -16,6 +17,7 @@ const STRINGS = {
     artists: "Artists",
     play: "Play",
     play_top_songs: "Play top songs",
+    artist_radio: "Radio",
     show_list: "Show as a list",
     show_tiles: "Show as tiles",
     shuffle: "Shuffle",
@@ -34,6 +36,23 @@ const STRINGS = {
     playing: "Playing on {speaker}",
     queued: "Added to the queue of {speaker}",
     started: "Started {name}",
+    editor: {
+      entities: "Speakers",
+      entities_helper: "The Sonos speakers to choose from, all of them when empty.",
+      height: "Height of the list",
+      height_helper: "Any CSS height, like 640px. 520px when empty.",
+      helper_groups: "Show the media player groups of Home Assistant",
+      groups: "Groups",
+      groups_helper: "Speakers to group with one tap.",
+      radio: "Radio stations",
+      radio_helper: "The stations of the Radio tab.",
+      line_in: "Line-in button",
+      name: "Name",
+      url: "Stream URL",
+      image: "Logo URL",
+      icon: "Icon",
+      script: "Script to run instead",
+    },
   },
   nl: {
     search: "Zoek nummers, albums, artiesten en afspeellijsten",
@@ -42,7 +61,8 @@ const STRINGS = {
     volume_down: "Zachter",
     volume_up: "Luider",
     playlists: "Afspeellijsten",
-    no_playlists: "Er staan geen Apple Music-afspeellijsten in je Sonos-favorieten. Voeg ze toe in de Sonos-app.",
+    no_playlists:
+      "Er staan geen Apple Music-afspeellijsten in je Sonos-favorieten of Music Assistant-favorieten. Voeg ze toe in de Sonos-app of in Music Assistant.",
     top_songs: "Top nummers",
     top_albums: "Top albums",
     songs: "Nummers",
@@ -50,6 +70,7 @@ const STRINGS = {
     artists: "Artiesten",
     play: "Afspelen",
     play_top_songs: "Speel top nummers",
+    artist_radio: "Radio",
     show_list: "Toon als lijst",
     show_tiles: "Toon als tegels",
     shuffle: "Willekeurig afspelen",
@@ -68,6 +89,23 @@ const STRINGS = {
     playing: "Speelt op {speaker}",
     queued: "Toegevoegd aan de wachtrij van {speaker}",
     started: "{name} gestart",
+    editor: {
+      entities: "Speakers",
+      entities_helper: "De Sonos-speakers om uit te kiezen, allemaal als je niets kiest.",
+      height: "Hoogte van de lijst",
+      height_helper: "Een CSS-hoogte, zoals 640px. 520px als je niets invult.",
+      helper_groups: "Toon de mediaspelergroepen van Home Assistant",
+      groups: "Groepen",
+      groups_helper: "Speakers om met één tik te groeperen.",
+      radio: "Radiozenders",
+      radio_helper: "De zenders van het tabblad Radio.",
+      line_in: "Line-in-knop",
+      name: "Naam",
+      url: "Stream-URL",
+      image: "Logo-URL",
+      icon: "Icoon",
+      script: "Script om in de plaats uit te voeren",
+    },
   },
 };
 
@@ -182,6 +220,10 @@ class AppleMusicCard extends HTMLElement {
 
   static getStubConfig() {
     return {};
+  }
+
+  static getConfigElement() {
+    return document.createElement("apple-music-card-editor");
   }
 
   setConfig(config) {
@@ -649,6 +691,21 @@ class AppleMusicCard extends HTMLElement {
     this._toast(message.replace("{speaker}", this._name(this._speaker)));
   }
 
+  async _playArtistRadio(url) {
+    const t = this._t;
+    if (!this._speaker) {
+      this._toast(t.no_speakers);
+      return;
+    }
+    try {
+      await this._hass.callService("apple_music", "play_artist_radio", { url }, { entity_id: this._speaker });
+    } catch (_err) {
+      // Home Assistant shows the error.
+      return;
+    }
+    this._toast(t.playing.replace("{speaker}", this._name(this._speaker)));
+  }
+
   async _playRadio(station) {
     const t = this._t;
     if (!this._speaker) {
@@ -721,6 +778,8 @@ class AppleMusicCard extends HTMLElement {
     const { action, url, enqueue, key, tab, station } = el.dataset;
     if (action === "play") {
       this._play(url, enqueue);
+    } else if (action === "artist_radio") {
+      this._playArtistRadio(url);
     } else if (action === "radio") {
       this._playRadio(this._config.radio[Number(station)]);
     } else if (action === "more") {
@@ -801,6 +860,7 @@ class AppleMusicCard extends HTMLElement {
           </div>
           <div class="buttons">
             ${this._chip(item.url, "replace", isArtist ? t.play_top_songs : t.play, true)}
+            ${isArtist && this._hass.services.music_assistant ? this._radioChip(item.url) : ""}
             ${this._chip(item.url, "next", t.play_next)}
             ${this._chip(item.url, "add", t.add)}
           </div>
@@ -863,6 +923,12 @@ class AppleMusicCard extends HTMLElement {
     const icon = { replace: "mdi:play", next: "mdi:playlist-play", add: "mdi:playlist-plus" }[enqueue];
     return `<button class="chip ${primary ? "primary" : ""}" data-action="play" data-url="${esc(url)}" data-enqueue="${enqueue}">
       <ha-icon icon="${icon}" style="--mdc-icon-size: 18px"></ha-icon>${esc(label)}</button>`;
+  }
+
+  // Music Assistant plays the endless station of an artist.
+  _radioChip(url) {
+    return `<button class="chip" data-action="artist_radio" data-url="${esc(url)}">
+      <ha-icon icon="mdi:radio" style="--mdc-icon-size: 18px"></ha-icon>${esc(this._t.artist_radio)}</button>`;
   }
 
   _songs(songs, withArtwork = true) {
@@ -991,6 +1057,144 @@ class AppleMusicCard extends HTMLElement {
       .join("");
     return `<div class="artists">${chips}</div>`;
   }
+}
+
+// The visual editor of the card, made of Home Assistant's own form.
+
+const SONOS_SPEAKERS = { entity: { multiple: true, filter: { domain: "media_player", integration: "sonos" } } };
+
+const editorSchema = (t) => [
+  { name: "entities", selector: SONOS_SPEAKERS },
+  {
+    type: "grid",
+    name: "",
+    schema: [
+      { name: "height", selector: { text: {} } },
+      { name: "helper_groups", selector: { boolean: {} } },
+    ],
+  },
+  {
+    name: "groups",
+    selector: {
+      object: {
+        multiple: true,
+        label_field: "name",
+        fields: {
+          name: { label: t.name, required: true, selector: { text: {} } },
+          entities: { label: t.entities, required: true, selector: SONOS_SPEAKERS },
+        },
+      },
+    },
+  },
+  {
+    name: "radio",
+    selector: {
+      object: {
+        multiple: true,
+        label_field: "name",
+        description_field: "url",
+        fields: {
+          name: { label: t.name, required: true, selector: { text: {} } },
+          url: { label: t.url, required: true, selector: { text: { type: "url" } } },
+          image: { label: t.image, selector: { text: { type: "url" } } },
+        },
+      },
+    },
+  },
+  {
+    type: "expandable",
+    name: "line_in",
+    icon: "mdi:record-player",
+    schema: [
+      { name: "name", selector: { text: {} } },
+      { name: "icon", selector: { icon: { placeholder: "mdi:record-player" } } },
+      { name: "script", selector: { entity: { filter: { domain: "script" } } } },
+    ],
+  },
+];
+
+// Return the card config of what the form holds, leaving out the options left at
+// their default, so the YAML stays as short as written by hand.
+const cleanConfig = (config) => {
+  const result = { ...config };
+  for (const key of ["entities", "groups", "radio"]) {
+    if (Array.isArray(result[key]) && !result[key].length) {
+      delete result[key];
+    }
+  }
+  if (!result.height) {
+    delete result.height;
+  }
+  if (result.helper_groups !== false) {
+    delete result.helper_groups;
+  }
+  if (result.line_in) {
+    const lineIn = Object.fromEntries(Object.entries(result.line_in).filter(([, value]) => value));
+    if (Object.keys(lineIn).length) {
+      result.line_in = lineIn;
+    } else {
+      delete result.line_in;
+    }
+  }
+  return result;
+};
+
+class AppleMusicCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = config;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._form) {
+      this._form.hass = hass;
+    } else {
+      this._render();
+    }
+  }
+
+  get _t() {
+    const language = this._hass?.locale?.language ?? this._hass?.language ?? "en";
+    return (STRINGS[language.split("-")[0]] ?? STRINGS.en).editor;
+  }
+
+  async _render() {
+    if (!this._hass || !this._config) {
+      return;
+    }
+    if (!this._form) {
+      // The dashboard loads ha-form for the editors of its own cards only: the
+      // editor of the entities card brings it and the entity pickers along.
+      if (!customElements.get("ha-form") && window.loadCardHelpers) {
+        const helpers = await window.loadCardHelpers();
+        const card = await helpers.createCardElement({ type: "entities", entities: [] });
+        await card.constructor.getConfigElement?.();
+      }
+      if (this._form) {
+        return;
+      }
+      const t = this._t;
+      this._form = document.createElement("ha-form");
+      this._form.schema = editorSchema(t);
+      this._form.computeLabel = (field) => t[field.name] ?? field.label ?? field.name;
+      this._form.computeHelper = (field) => t[`${field.name}_helper`];
+      this._form.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        this._config = cleanConfig(event.detail.value);
+        this.dispatchEvent(
+          new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }),
+        );
+      });
+      this.append(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = { helper_groups: true, ...this._config };
+  }
+}
+
+if (!customElements.get("apple-music-card-editor")) {
+  customElements.define("apple-music-card-editor", AppleMusicCardEditor);
 }
 
 if (!customElements.get("apple-music-card")) {

@@ -21,6 +21,7 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
 from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
@@ -291,6 +292,12 @@ async def async_play_radio(
             for soco in _coordinators(hass, entity_ids)
         )
     )
+
+
+@callback
+def async_coordinator_ids(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
+    """Return the RINCON ids of the group coordinators of Sonos speakers, each once."""
+    return [str(soco.uid) for soco in _coordinators(hass, entity_ids)]
 
 
 async def async_playlists(hass: HomeAssistant, entity_id: str) -> list[CatalogItem]:

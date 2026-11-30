@@ -11,10 +11,10 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from . import music_assistant, sonos
+from . import music_assistant
 from .api import AppleMusicCatalog, AppleMusicError, CatalogItem
 from .const import CHART_KINDS, Kind
-from .helpers import get_catalog, is_sonos_player
+from .helpers import async_playlists, get_catalog, is_sonos_player
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -163,7 +163,7 @@ async def ws_search(
 async def ws_playlists(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Send the Apple Music playlists in the Sonos favorites of a speaker."""
+    """Send the Apple Music playlists of the Sonos favorites and Music Assistant."""
     if not is_sonos_player(hass, msg["entity_id"]):
         connection.send_error(
             msg["id"], "not_sonos", f"{msg['entity_id']} is not a Sonos speaker"
@@ -171,6 +171,6 @@ async def ws_playlists(
         return
 
     async def fetch(_catalog: AppleMusicCatalog) -> dict[str, list[CatalogItem]]:
-        return {"items": await sonos.async_playlists(hass, msg["entity_id"])}
+        return {"items": await async_playlists(hass, msg["entity_id"])}
 
     await _async_send(hass, connection, msg, fetch)

@@ -20,7 +20,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_extract_entity_ids
 
-from . import sonos
+from . import music_assistant, sonos
 from .api import AppleMusicCatalog, AppleMusicError, CatalogItem, parse_url
 from .const import (
     ATTR_KIND,
@@ -31,6 +31,7 @@ from .const import (
     DOMAIN,
     SEARCHABLE_KINDS,
     SERVICE_PLAY,
+    SERVICE_PLAY_ARTIST_RADIO,
     SERVICE_PLAY_RADIO,
     SERVICE_SEARCH,
     Kind,
@@ -59,6 +60,16 @@ PLAY_RADIO_SCHEMA = cv.make_entity_service_schema(
         probatio.Required(ATTR_URL): cv.url,
         probatio.Optional(ATTR_NAME): cv.string,
     }
+)
+
+PLAY_ARTIST_RADIO_SCHEMA = probatio.All(
+    cv.make_entity_service_schema(
+        {
+            probatio.Exclusive(ATTR_QUERY, "what"): cv.string,
+            probatio.Exclusive(ATTR_URL, "what"): cv.string,
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_QUERY, ATTR_URL),
 )
 
 SEARCH_SCHEMA = probatio.Schema(
@@ -145,6 +156,36 @@ async def _async_from_url(
     return [CatalogItem(kind=kind, id=item_id, name="")]
 
 
+def _artist_from_url(url: str) -> CatalogItem:
+    """Return the artist of an Apple Music artist link."""
+    if (parsed := parse_url(url)) is None or parsed[0] != Kind.ARTIST:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="not_an_artist",
+            translation_placeholders={"url": url},
+        )
+    return CatalogItem(kind=Kind.ARTIST, id=parsed[1], name="")
+
+
+async def _async_find_artist(catalog: AppleMusicCatalog, query: str) -> CatalogItem:
+    """Return the artist that best matches a name."""
+    try:
+        found = await catalog.search(query, Kind.ARTIST, limit=1)
+    except AppleMusicError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="request_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+    if not found:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="no_results",
+            translation_placeholders={"query": query},
+        )
+    return found[0]
+
+
 async def _async_players(hass: HomeAssistant, call: ServiceCall) -> list[str]:
     """Return the Sonos speakers an action targets, or raise when there are none."""
     players = sorted(
@@ -189,6 +230,21 @@ def async_setup_services(hass: HomeAssistant) -> None:
         url = call.data[ATTR_URL]
         await sonos.async_play_radio(hass, players, url, call.data.get(ATTR_NAME, url))
 
+    async def async_play_artist_radio(call: ServiceCall) -> ServiceResponse:
+        """Play an endless station of an artist on Sonos speakers."""
+        catalog = _catalog(hass)
+        players = await _async_players(hass, call)
+        if url := call.data.get(ATTR_URL):
+            artist = _artist_from_url(url)
+        else:
+            artist = await _async_find_artist(catalog, call.data[ATTR_QUERY])
+        await music_assistant.async_play_artist_radio(
+            hass, sonos.async_coordinator_ids(hass, players), artist.id
+        )
+        if not call.return_response:
+            return None
+        return {"items": [artist.as_dict(catalog.storefront)]}
+
     async def async_search(call: ServiceCall) -> ServiceResponse:
         """Search the Apple Music catalog."""
         catalog = _catalog(hass)
@@ -213,6 +269,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, SERVICE_PLAY_RADIO, async_play_radio, schema=PLAY_RADIO_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_PLAY_ARTIST_RADIO,
+        async_play_artist_radio,
+        schema=PLAY_ARTIST_RADIO_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
         DOMAIN,

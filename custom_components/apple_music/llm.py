@@ -54,7 +54,9 @@ class PlayMusicTool(Tool):
         self.description = (
             "Plays music from Apple Music on Sonos speakers, replacing what plays: "
             "a song, an album, the most popular songs of an artist, or a playlist "
-            "from the Sonos favorites. Use it whenever music should play. "
+            "from the Sonos favorites. For an endless radio station of an artist, "
+            "ask for '<artist> radio', like 'Oasis radio', without a media_type. "
+            "Use it whenever music should play. "
             f"The speakers and areas to play in are: {names}."
         )
         self.parameters = probatio.Schema(
@@ -119,7 +121,7 @@ class PlayMusicTool(Tool):
         return ToolResult(
             data={
                 "playing": music.describe("en"),
-                "media_type": music.kind.value,
+                "media_type": "station" if music.station else music.kind.value,
                 "in": target.name,
             }
         )

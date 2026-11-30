@@ -26,6 +26,7 @@ ATTR_NAME: Final = "name"
 
 SERVICE_PLAY: Final = "play"
 SERVICE_PLAY_RADIO: Final = "play_radio"
+SERVICE_PLAY_ARTIST_RADIO: Final = "play_artist_radio"
 SERVICE_SEARCH: Final = "search"
 
 SONOS_DOMAIN: Final = "sonos"
