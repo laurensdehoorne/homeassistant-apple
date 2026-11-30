@@ -145,7 +145,8 @@ list groups speakers: tick the speakers to play together, or tap a preset group.
 The presets are the `groups` of the card and your media player groups in Home
 Assistant (**Settings → Devices & services → Helpers → Group → Media player
 group**) whose speakers the card all shows. Set `helper_groups: false` to show
-only the groups of the card, for instance the groups of your Sonos app. Presets of the same speakers show once,
+only the groups of the card, for instance the groups of your Sonos app. A preset of
+one speaker takes it out of its group, to play there alone. Presets of the same speakers show once,
 a group of the card before a group of Home Assistant, and a Sonos group of those
 speakers goes by that name.
 

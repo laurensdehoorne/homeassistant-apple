@@ -134,6 +134,15 @@ const sameSpeakers = (a, b) => a.length === b.length && a.every((id) => b.includ
 
 // Apple serves the artwork in any size, the catalog hands out 600x600.
 // Other images, like the logo of a radio station, keep their size.
+const DEFAULT_ICON = "mdi:music";
+// The stand-in for missing artwork: the icon on the background of the image.
+const placeholderHtml = (className, icon) =>
+  `<div class="${className} placeholder"><ha-icon icon="${esc(icon || DEFAULT_ICON)}"></ha-icon></div>`;
+const placeholder = (className, icon) => {
+  const template = document.createElement("template");
+  template.innerHTML = placeholderHtml(className, icon);
+  return template.content.firstElementChild;
+};
 const artwork = (url, size) => (url ? url.replace(/(\.mzstatic\.com\/.*)600x600/, `$1${size}x${size}`) : "");
 
 const STYLE = `
@@ -202,6 +211,17 @@ class AppleMusicCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    // An image that does not load, like a dead station logo, shows its icon instead.
+    // Errors do not bubble, so the shadow root catches them on the way down.
+    this.shadowRoot.addEventListener(
+      "error",
+      (ev) => {
+        if (ev.target instanceof HTMLImageElement) {
+          ev.target.replaceWith(placeholder(ev.target.className, ev.target.dataset.icon));
+        }
+      },
+      true,
+    );
     this._stack = [];
     this._query = "";
     this._tab = "playlist";
@@ -428,9 +448,10 @@ class AppleMusicCard extends HTMLElement {
     const lineIn = this._config.line_in;
     const onLineIn = a.source === LINE_IN;
     const lineInIcon = lineIn?.icon ?? "mdi:record-player";
+    const icon = onLineIn && lineIn ? lineInIcon : DEFAULT_ICON;
     const art = a.entity_picture
-      ? `<img class="art" src="${esc(a.entity_picture)}" alt="">`
-      : `<div class="art"><ha-icon icon="${esc(onLineIn && lineIn ? lineInIcon : "mdi:music")}"></ha-icon></div>`;
+      ? `<img class="art" src="${esc(a.entity_picture)}" data-icon="${esc(icon)}" alt="">`
+      : placeholderHtml("art", icon);
     const options = this._targets()
       .map((target) => {
         const speakers = target.members.map((id) => this._name(id)).join(", ");
@@ -546,7 +567,8 @@ class AppleMusicCard extends HTMLElement {
       .map((e) => ({ name: this._name(e.entity_id), members: this._hass.states[e.entity_id]?.attributes.entity_id ?? [] }));
     const presets = [];
     for (const preset of [...(this._config.groups ?? []).map((group) => ({ name: group.name, members: group.entities })), ...helpers]) {
-      const shown = preset.members.length > 1 && preset.members.every((id) => speakers.includes(id));
+      // A preset of one speaker plays on that speaker alone.
+      const shown = preset.members.length > 0 && preset.members.every((id) => speakers.includes(id));
       if (shown && !presets.some((other) => sameSpeakers(other.members, preset.members))) {
         presets.push(preset);
       }
@@ -616,9 +638,11 @@ class AppleMusicCard extends HTMLElement {
     // The music plays on when the chosen speaker is in the preset.
     const leader = members.includes(this._speaker) ? this._speaker : members[0];
     const current = this._hass.states[leader]?.attributes.group_members ?? [leader];
-    // Home Assistant first takes a speaker out of a group it does not lead.
+    // Home Assistant first takes a speaker out of a group it does not lead when it
+    // joins others, but a speaker that plays alone has none to join.
     const leads = current[0] === leader;
-    const leave = leads ? current.filter((id) => !members.includes(id)) : [];
+    const alone = members.length === 1 && current.length > 1;
+    const leave = leads ? current.filter((id) => !members.includes(id)) : alone ? [leader] : [];
     const join = members.filter((id) => id !== leader && !(leads && current.includes(id)));
     if (leave.length && !(await this._group("unjoin", leave))) {
       return;
@@ -848,7 +872,9 @@ class AppleMusicCard extends HTMLElement {
     }
     const back = `<button class="back" data-action="back"><ha-icon icon="mdi:chevron-left"></ha-icon>${esc(t.back)}</button>`;
     const isArtist = item.media_type === "artist";
-    const image = isArtist ? "" : this._art(item.artwork_url, 300, "cover");
+    const image = isArtist
+      ? ""
+      : this._art(item.artwork_url, 300, "cover", item.media_type === "album" ? "mdi:album" : "mdi:playlist-music");
     return `
       ${back}
       <div class="detail">
@@ -936,7 +962,7 @@ class AppleMusicCard extends HTMLElement {
     return songs
       .map((song) => {
         const sub = [song.artist, withArtwork ? song.album : null].filter(Boolean).join(" · ");
-        const thumb = withArtwork ? `<img class="thumb" src="${esc(artwork(song.artwork_url, 120))}" loading="lazy" alt="">` : "";
+        const thumb = withArtwork ? this._art(song.artwork_url, 120, "thumb", "mdi:music-note") : "";
         return `
           <div class="row">
             ${thumb}
@@ -960,11 +986,11 @@ class AppleMusicCard extends HTMLElement {
       .join("");
   }
 
-  // Playlists and radio stations can come without artwork.
-  _art(url, size, className, icon = "mdi:playlist-music") {
+  // Artwork can be missing or fail to load: an icon stands in for it then.
+  _art(url, size, className, icon = DEFAULT_ICON) {
     return url
-      ? `<img class="${className}" src="${esc(artwork(url, size))}" loading="lazy" alt="">`
-      : `<div class="${className} placeholder"><ha-icon icon="${icon}"></ha-icon></div>`;
+      ? `<img class="${className}" src="${esc(artwork(url, size))}" data-icon="${esc(icon)}" loading="lazy" alt="">`
+      : placeholderHtml(className, icon);
   }
 
   // The radio stations of the card, which play on a tap.
@@ -1005,7 +1031,7 @@ class AppleMusicCard extends HTMLElement {
       .map(
         (album) => `
           <button class="tile" data-action="open" data-key="${esc(album.media_type)}/${esc(album.id)}">
-            ${this._art(album.artwork_url, 300, "art")}
+            ${this._art(album.artwork_url, 300, "art", album.media_type === "playlist" ? "mdi:playlist-music" : "mdi:album")}
             <span class="title">${esc(album.name)}</span>
             <span class="sub">${esc(album.artist ?? "")}</span>
           </button>`,
@@ -1026,7 +1052,7 @@ class AppleMusicCard extends HTMLElement {
       .map(
         (playlist) => `
           <div class="row">
-            ${this._art(playlist.artwork_url, 120, "thumb")}
+            ${this._art(playlist.artwork_url, 120, "thumb", "mdi:playlist-music")}
             <button class="meta" data-action="open" data-key="${esc(playlist.media_type)}/${esc(playlist.id)}">
               <span class="title">${esc(playlist.name)}</span>
             </button>
