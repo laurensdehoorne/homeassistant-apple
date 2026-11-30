@@ -1,5 +1,8 @@
 # Apple Music for Home Assistant
 
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![GitHub Release](https://img.shields.io/github/v/release/laurensdehoorne/homeassistant-apple)](https://github.com/laurensdehoorne/homeassistant-apple/releases)
+
 Search Apple Music and play it on your Sonos speakers from Home Assistant: from
 a dashboard card, the media browser, automations and scripts, or by voice through
 Assist.
@@ -51,8 +54,11 @@ iTunes Search API, the charts come from Apple's public RSS feeds.
 
 ### HACS
 
-1. In HACS, open the menu → **Custom repositories**, add
-   `https://github.com/laurensdehoorne/homeassistant-apple` as an **Integration**.
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=laurensdehoorne&repository=homeassistant-apple&category=integration)
+
+1. Click the button above, or in HACS open the menu → **Custom repositories** and
+   add `https://github.com/laurensdehoorne/homeassistant-apple` as an
+   **Integration**.
 2. Download **Apple Music** and restart Home Assistant.
 
 ### Manually
@@ -61,6 +67,8 @@ Copy `custom_components/apple_music` to the `custom_components` folder of your
 Home Assistant configuration and restart Home Assistant.
 
 ## Setup
+
+[![Open your Home Assistant instance and start setting up Apple Music.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=apple_music)
 
 **Settings → Devices & services → Add integration → Apple Music**, and pick the
 country of your Apple Music account. The country decides the catalog and charts.
