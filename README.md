@@ -140,7 +140,9 @@ speakers.
 
 **Sonos groups** are one choice in the speaker list, like "Era 300 + Era 100", since
 grouped speakers play one queue. The volume slider and the − and + buttons then
-move every speaker in the group by as much. The group button next to the speaker
+move every speaker in the group by as much. To set one speaker louder or softer,
+open the group button: in a group every speaker there has its own volume slider.
+The group button next to the speaker
 list groups speakers: tick the speakers to play together, or tap a preset group.
 The presets are the `groups` of the card and your media player groups in Home
 Assistant (**Settings → Devices & services → Helpers → Group → Media player

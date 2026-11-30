@@ -7,6 +7,7 @@ const STRINGS = {
     group: "Group speakers",
     volume_down: "Volume down",
     volume_up: "Volume up",
+    volume_of: "Volume of {speaker}",
     playlists: "Playlists",
     no_playlists:
       "There are no Apple Music playlists in your Sonos favorites or Music Assistant favorites. Add them in the Sonos app or in Music Assistant.",
@@ -60,6 +61,7 @@ const STRINGS = {
     group: "Speakers groeperen",
     volume_down: "Zachter",
     volume_up: "Luider",
+    volume_of: "Volume van {speaker}",
     playlists: "Afspeellijsten",
     no_playlists:
       "Er staan geen Apple Music-afspeellijsten in je Sonos-favorieten of Music Assistant-favorieten. Voeg ze toe in de Sonos-app of in Music Assistant.",
@@ -165,8 +167,12 @@ const STYLE = `
   .groups[hidden] { display: none; }
   .presets { display: flex; flex-wrap: wrap; gap: 8px; }
   .members { display: flex; flex-wrap: wrap; gap: 0 16px; }
-  .member { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
-  .member input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary-color); cursor: pointer; }
+  .members.mixer { flex-direction: column; }
+  .member { display: flex; align-items: center; gap: 12px; min-height: 36px; }
+  .member label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .mixer .member label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .member input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary-color); cursor: pointer; }
+  .member-volume { width: 45%; max-width: 200px; accent-color: var(--primary-color); }
   .field .icon { margin-right: -8px; }
   .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { color: var(--secondary-text-color); font-size: 0.875em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -290,6 +296,7 @@ class AppleMusicCard extends HTMLElement {
     } else {
       this._updateSpeakers();
       this._updatePlayer();
+      this._updateMemberVolumes();
     }
   }
 
@@ -553,6 +560,7 @@ class AppleMusicCard extends HTMLElement {
       this._levels.set(id, { level: rounded, time: Date.now() });
       this._hass.callService("media_player", "volume_set", { volume_level: rounded }, { entity_id: id });
     }
+    this._updateMemberVolumes();
   }
 
   // Grouping
@@ -591,17 +599,27 @@ class AppleMusicCard extends HTMLElement {
           <ha-icon icon="mdi:speaker-multiple" style="--mdc-icon-size: 18px"></ha-icon>${esc(preset.name)}</button>`;
       })
       .join("");
+    // In a group every speaker has its own volume too, next to the volume of the group.
+    const mixer = members.length > 1;
     const speakers = this._speakers()
       .map((id) => {
         const checked = members.includes(id);
         // A speaker on its own has no group to leave.
         const alone = checked && members.length === 1;
-        return `<label class="member">
-          <input type="checkbox" data-member="${esc(id)}" ${checked ? "checked" : ""} ${alone ? "disabled" : ""}>${esc(this._name(id))}
-        </label>`;
+        const name = this._name(id);
+        const volume =
+          mixer && checked
+            ? `<input class="member-volume" type="range" min="0" max="100" data-volume-of="${esc(id)}"
+                value="${Math.round(this._level(id) * 100)}" aria-label="${esc(this._t.volume_of.replace("{speaker}", name))}">`
+            : "";
+        return `<div class="member">
+          <label><input type="checkbox" data-member="${esc(id)}" ${checked ? "checked" : ""} ${alone ? "disabled" : ""}>${esc(name)}</label>
+          ${volume}
+        </div>`;
       })
       .join("");
-    panel.innerHTML = `${presets ? `<div class="presets">${presets}</div>` : ""}<div class="members">${speakers}</div>`;
+    panel.innerHTML = `${presets ? `<div class="presets">${presets}</div>` : ""}<div class="members ${mixer ? "mixer" : ""}">${speakers}</div>`;
+    this._groupsKey = this._groupsState();
   }
 
   // Sonos groups always have a coordinator, which Home Assistant lists first.
@@ -609,7 +627,40 @@ class AppleMusicCard extends HTMLElement {
     return this._hass.states[id]?.attributes.group_members?.[0] ?? id;
   }
 
+  // What the group panel shows, to draw it again only when that changes.
+  _groupsState() {
+    return [this._speakers().join(), this._members().join(), this._presets().map((preset) => preset.name).join()].join("|");
+  }
+
+  // The volumes of the speakers follow what the speakers report, but not the one
+  // being dragged.
+  _updateMemberVolumes() {
+    const panel = this.shadowRoot.querySelector(".groups");
+    if (!panel || panel.hidden) {
+      return;
+    }
+    if (this._groupsKey !== this._groupsState()) {
+      this._updateGroups();
+      return;
+    }
+    for (const slider of panel.querySelectorAll(".member-volume")) {
+      if (slider !== this.shadowRoot.activeElement) {
+        slider.value = String(Math.round(this._level(slider.dataset.volumeOf) * 100));
+      }
+    }
+  }
+
   async _onGroupsChange(ev) {
+    const speaker = ev.target.dataset.volumeOf;
+    if (speaker) {
+      const level = Number(ev.target.value) / 100;
+      this._levels.set(speaker, { level, time: Date.now() });
+      this._hass.callService("media_player", "volume_set", { volume_level: level }, { entity_id: speaker });
+      ev.target.blur();
+      this._playerStates = undefined;
+      this._updatePlayer();
+      return;
+    }
     const id = ev.target.dataset.member;
     if (!id) {
       return;
