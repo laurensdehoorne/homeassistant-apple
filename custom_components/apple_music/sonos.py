@@ -114,13 +114,19 @@ def find_account(favorites: str) -> AppleMusicAccount | None:
 
 
 def find_playlists(favorites: str) -> list[CatalogItem]:
-    """Return the Apple Music playlists in the Sonos favorites, as DIDL-Lite."""
-    playlists = []
+    """Return the Apple Music playlists in the Sonos favorites, each once."""
+    playlists: list[CatalogItem] = []
+    seen: set[str] = set()
     for item in _FAVORITE.findall(favorites):
         if (res := _RES.search(item)) is None or (
             playlist := _PLAYLIST.search(html.unescape(res.group(1)))
         ) is None:
             continue
+        # A playlist can be a favorite more than once, for instance saved with
+        # two accounts. It plays from the current account either way.
+        if playlist.group(1) in seen:
+            continue
+        seen.add(playlist.group(1))
         title = _TITLE.search(item)
         art = _ART.search(item)
         playlists.append(

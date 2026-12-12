@@ -120,6 +120,17 @@ def test_find_playlists() -> None:
     ]
 
 
+def test_find_playlists_once() -> None:
+    """Test a playlist saved twice in the favorites shows once."""
+    item = (
+        "<item><title>Mix</title><res>x-rincon-cpcontainer:1006206cplaylist%3Apl.abc"
+        "?sid=204&amp;flags=8300&amp;sn={sn}</res></item>"
+    )
+    favorites = f"<DIDL-Lite>{item.format(sn=3)}{item.format(sn=28)}</DIDL-Lite>"
+
+    assert [p.id for p in find_playlists(favorites)] == ["pl.abc"]
+
+
 def test_find_playlist_artwork() -> None:
     """Test a playlist gets its title unescaped and larger artwork."""
     favorites = (
