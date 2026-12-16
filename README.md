@@ -112,6 +112,9 @@ line_in:
   script: script.platenspeler
 ```
 
+The **My albums** tab holds the Apple Music albums marked as favorite in Music
+Assistant.
+
 The card shows what plays on the chosen speaker, with the audio quality of an Apple
 Music song as the speaker reports it, like "Lossless · 24/48", and with buttons to shuffle, pause and
 skip, a search box, your playlists, and the top songs and albums. Tap a song to play it right away, or ⋮ to play it next,

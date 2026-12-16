@@ -9,6 +9,9 @@ const STRINGS = {
     volume_up: "Volume up",
     volume_of: "Volume of {speaker}",
     playlists: "Playlists",
+    my_albums: "My albums",
+    no_albums:
+      "There are no Apple Music albums in your Music Assistant favorites. Add them in Music Assistant.",
     no_playlists:
       "There are no Apple Music playlists in your Sonos favorites or Music Assistant favorites. Add them in the Sonos app or in Music Assistant.",
     top_songs: "Top songs",
@@ -63,6 +66,9 @@ const STRINGS = {
     volume_up: "Luider",
     volume_of: "Volume van {speaker}",
     playlists: "Afspeellijsten",
+    my_albums: "Mijn albums",
+    no_albums:
+      "Er staan geen Apple Music-albums in je Music Assistant-favorieten. Voeg ze toe in Music Assistant.",
     no_playlists:
       "Er staan geen Apple Music-afspeellijsten in je Sonos-favorieten of Music Assistant-favorieten. Voeg ze toe in de Sonos-app of in Music Assistant.",
     top_songs: "Top nummers",
@@ -978,6 +984,7 @@ class AppleMusicCard extends HTMLElement {
       }
       const tabs = [
         ["playlist", t.playlists],
+        ["favorite_album", t.my_albums],
         ["song", t.top_songs],
         ["album", t.top_albums],
         ...(this._config.radio?.length ? [["radio", t.radio]] : []),
@@ -1055,6 +1062,11 @@ class AppleMusicCard extends HTMLElement {
       }
       const items = await this._playlists();
       return items.length ? this._playlistItems(items) : `<div class="status">${esc(t.no_playlists)}</div>`;
+    }
+    if (this._tab === "favorite_album") {
+      // A heart given in Music Assistant shows the next time the tab opens.
+      const { items } = await this._fetch({ type: "apple_music/favorite_albums" }, false);
+      return items.length ? this._albums(items) : `<div class="status">${esc(t.no_albums)}</div>`;
     }
     if (this._tab === "radio") {
       return this._stations();

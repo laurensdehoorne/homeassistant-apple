@@ -258,3 +258,49 @@ async def test_playlists_sonos_error(
     )
 
     assert response["error"]["code"] == "sonos_error"
+
+
+async def test_favorite_albums(
+    hass_ws_client: WebSocketGenerator, music_assistant_albums: MagicMock
+) -> None:
+    """Test the card gets the favorite albums of Music Assistant Sonos can play."""
+    response = await _send(hass_ws_client, type="apple_music/favorite_albums")
+
+    assert response["result"]["items"] == [
+        {
+            "media_type": "album",
+            "id": "1122782080",
+            "name": "Parachutes",
+            "artist": "Coldplay",
+            "album": None,
+            "url": "https://music.apple.com/be/album/-/1122782080",
+            "media_content_id": "media-source://apple_music/album/1122782080",
+            "artwork_url": (
+                "https://is1-ssl.mzstatic.com/image/thumb/Parachutes/600x600bb.jpg"
+            ),
+        }
+    ]
+    call = music_assistant_albums.music.get_library_albums.call_args
+    assert call.kwargs["favorite"]
+
+
+async def test_favorite_albums_without_music_assistant(
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Test there are no favorite albums without Music Assistant."""
+    response = await _send(hass_ws_client, type="apple_music/favorite_albums")
+
+    assert response["result"] == {"items": []}
+
+
+async def test_favorite_albums_not_loaded(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    setup_integration: MockConfigEntry,
+) -> None:
+    """Test an error is sent when Apple Music is not set up."""
+    await hass.config_entries.async_unload(setup_integration.entry_id)
+
+    response = await _send(hass_ws_client, type="apple_music/favorite_albums")
+
+    assert not response["success"]

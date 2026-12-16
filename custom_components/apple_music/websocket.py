@@ -35,6 +35,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_artist,
         ws_search,
         ws_playlists,
+        ws_favorite_albums,
         ws_quality,
     ):
         websocket_api.async_register_command(hass, command)
@@ -205,3 +206,18 @@ async def ws_quality(
         connection.send_error(msg["id"], "sonos_error", str(err))
         return
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {probatio.Required("type"): "apple_music/favorite_albums"}
+)
+@websocket_api.async_response
+async def ws_favorite_albums(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send the Apple Music albums marked as favorite in Music Assistant."""
+
+    async def fetch(_catalog: AppleMusicCatalog) -> dict[str, list[CatalogItem]]:
+        return {"items": await music_assistant.async_favorite_albums(hass)}
+
+    await _async_send(hass, connection, msg, fetch)
