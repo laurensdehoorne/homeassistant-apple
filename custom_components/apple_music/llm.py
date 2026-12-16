@@ -117,7 +117,7 @@ class PlayMusicTool(Tool):
         except NothingFoundError as err:
             msg = f"Nothing found on Apple Music for {args['query']}."
             raise HomeAssistantError(msg) from err
-        await async_play_music(hass, target, music)
+        await async_play_music(hass, self._catalog, target, music)
         return ToolResult(
             data={
                 "playing": music.describe("en"),

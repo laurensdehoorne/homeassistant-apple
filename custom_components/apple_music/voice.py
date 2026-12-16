@@ -350,13 +350,15 @@ async def async_find_music(
         raise HomeAssistantError(str(err)) from err
 
 
-async def async_play_music(hass: HomeAssistant, target: Target, music: Music) -> None:
+async def async_play_music(
+    hass: HomeAssistant, catalog: AppleMusicCatalog, target: Target, music: Music
+) -> None:
     """Play music on the speakers of a target, grouped so they play together."""
     entity_ids = list(target.entity_ids)
     await sonos.async_join(hass, entity_ids)
     if music.station:
         await music_assistant.async_play_artist_radio(
-            hass, sonos.async_coordinator_ids(hass, entity_ids), music.items[0].id
+            hass, catalog, entity_ids, music.items[0].id
         )
         return
     await sonos.async_play(hass, entity_ids, music.items, MediaPlayerEnqueue.REPLACE)
@@ -446,7 +448,7 @@ class VoiceCommands:
             music = await async_find_music(
                 self._hass, self._catalog, query, target.entity_ids[0]
             )
-            await async_play_music(self._hass, target, music)
+            await async_play_music(self._hass, self._catalog, target, music)
         except NothingFoundError:
             if dutch:
                 return f"Ik vond niets op Apple Music voor {query}."

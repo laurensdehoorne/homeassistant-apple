@@ -5,24 +5,25 @@ its Apple Music provider, searches the whole catalog, playlists included, and ke
 the playlists marked as favorite in its library. Finding them goes through Music
 Assistant: the playlists play on Sonos like any other.
 
-Sonos plays no Apple Music station from a link. Music Assistant's radio mode does
-play an endless station of an artist: songs of the artist and of artists like them,
-streamed by Music Assistant to the Sonos speaker.
+Sonos plays no Apple Music station from a link. Artist radio is made up instead: the
+top songs of the artist, mixed with songs Music Assistant finds similar to them. Music
+Assistant only names the songs: they are queued like any other, so the Sonos speaker
+streams them from Apple Music itself, lossless included.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import re
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.components.media_player import MediaPlayerEnqueue
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
 
-from .api import CatalogItem, resize_artwork
+from . import sonos
+from .api import AppleMusicCatalog, AppleMusicError, CatalogItem, resize_artwork
 from .const import DOMAIN, REQUEST_TIMEOUT, Kind
 
 if TYPE_CHECKING:
@@ -32,16 +33,23 @@ _LOGGER = logging.getLogger(__name__)
 
 MUSIC_ASSISTANT_DOMAIN = "music_assistant"
 SERVICE_SEARCH = "search"
-SERVICE_PLAY_MEDIA = "play_media"
 APPLE_MUSIC_PROVIDER = "apple_music"
 # The most playlists Music Assistant returns at once: the favorites come in pages.
 LIBRARY_PAGE = 500
+# A station is this many songs: the artist's top songs, and songs similar to a few
+# of them.
+RADIO_SIZE = 50
+RADIO_ARTIST_SONGS = 15
+RADIO_SEEDS = 5
+RADIO_SIMILAR_SONGS = 15
 
 # Music Assistant names an Apple Music playlist after the provider instance, like
 # apple_music--wHd9x2h6://playlist/pl.6a236667fbc046a49b48ea9cf4e8b639.
 _PLAYLIST = re.compile(r"^apple_music(?:--[^:]+)?://playlist/(pl?\.[-a-zA-Z0-9]+)$")
 # Playlists of the catalog have ids like pl.77f96ce5, those of a library p.0EMR6fVX.
 _PLAYLIST_ID = re.compile(r"^pl?\.[-a-zA-Z0-9]+$")
+# Songs of the catalog have numeric ids, those of a library ids like i.EYVbPO4.
+_SONG_ID = re.compile(r"^\d+$")
 
 
 async def async_search_playlists(
@@ -149,52 +157,104 @@ def _favorite(mass: Any, playlist: Any) -> CatalogItem | None:
     )
 
 
-def artist_uri(artist_id: str) -> str:
-    """Return how Music Assistant names an artist of the Apple Music catalog."""
-    return f"{APPLE_MUSIC_PROVIDER}://artist/{artist_id}"
+def _client(hass: HomeAssistant) -> Any:
+    """Return the client of Music Assistant, if it is installed and loaded."""
+    entries = hass.config_entries.async_loaded_entries(MUSIC_ASSISTANT_DOMAIN)
+    if not entries:
+        return None
+    return getattr(getattr(entries[0], "runtime_data", None), "mass", None)
 
 
 def can_play_radio(hass: HomeAssistant) -> bool:
-    """Return whether Music Assistant is installed to play artist radio with."""
-    return bool(
-        hass.config_entries.async_loaded_entries(MUSIC_ASSISTANT_DOMAIN)
-    ) and hass.services.has_service(MUSIC_ASSISTANT_DOMAIN, SERVICE_PLAY_MEDIA)
+    """Return whether Music Assistant is installed to make artist radio with."""
+    return _client(hass) is not None
 
 
-def _player(hass: HomeAssistant, speaker_id: str) -> str:
-    """Return the Music Assistant player of a Sonos speaker, by its RINCON id.
-
-    Music Assistant and Sonos give the media player of a speaker the same unique id.
-    """
-    if entity_id := er.async_get(hass).async_get_entity_id(
-        MEDIA_PLAYER_DOMAIN, MUSIC_ASSISTANT_DOMAIN, speaker_id
-    ):
-        return entity_id
-    raise HomeAssistantError(
-        translation_domain=DOMAIN,
-        translation_key="no_music_assistant_player",
-        translation_placeholders={"speaker": speaker_id},
+def _song(track: Any) -> CatalogItem | None:
+    """Return a Music Assistant track as Apple Music song, if it is in the catalog."""
+    item_id = next(
+        (
+            mapping.item_id
+            for mapping in track.provider_mappings
+            if mapping.provider_domain == APPLE_MUSIC_PROVIDER
+            and mapping.available
+            and _SONG_ID.match(mapping.item_id)
+        ),
+        None,
     )
+    if item_id is None:
+        return None
+    artists = getattr(track, "artists", None)
+    album = getattr(track, "album", None)
+    return CatalogItem(
+        kind=Kind.SONG,
+        id=item_id,
+        name=track.name or "",
+        artist=artists[0].name if artists else None,
+        album=album.name if album else None,
+    )
+
+
+async def _async_similar(mass: Any, song: CatalogItem) -> list[CatalogItem]:
+    """Return the songs Music Assistant finds similar to a song."""
+    try:
+        async with asyncio.timeout(REQUEST_TIMEOUT):
+            tracks = await mass.music.similar_tracks(
+                song.id, APPLE_MUSIC_PROVIDER, limit=RADIO_SIMILAR_SONGS
+            )
+    except Exception as err:  # noqa: BLE001 # pylint: disable=broad-exception-caught
+        # The client raises its own errors. A station of fewer songs still plays.
+        _LOGGER.warning(
+            "Music Assistant could not find songs similar to %s: %r", song.id, err
+        )
+        return []
+    return [similar for track in tracks if (similar := _song(track))]
+
+
+async def _async_station(mass: Any, songs: list[CatalogItem]) -> list[CatalogItem]:
+    """Return a station of an artist's top songs and songs similar to them.
+
+    It opens with the artist's most popular song, the rest is shuffled.
+    """
+    seeds = random.sample(songs, min(RADIO_SEEDS, len(songs)))
+    similar = await asyncio.gather(*(_async_similar(mass, seed) for seed in seeds))
+    first, *rest = songs
+    mix: dict[str, CatalogItem] = {}
+    for song in [*rest, *(song for found in similar for song in found)]:
+        if song.id != first.id:
+            mix.setdefault(song.id, song)
+    others = list(mix.values())
+    random.shuffle(others)
+    return [first, *others[: RADIO_SIZE - 1]]
 
 
 async def async_play_artist_radio(
-    hass: HomeAssistant, speaker_ids: list[str], artist_id: str
+    hass: HomeAssistant,
+    catalog: AppleMusicCatalog,
+    entity_ids: list[str],
+    artist_id: str,
 ) -> None:
-    """Play an endless station of an artist on Sonos speakers, by their RINCON ids."""
-    if not can_play_radio(hass):
+    """Play a station of an artist on Sonos speakers, streamed from Apple Music."""
+    if (mass := _client(hass)) is None:
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="no_music_assistant"
         )
-    players = [_player(hass, speaker_id) for speaker_id in speaker_ids]
-    await hass.services.async_call(
-        MUSIC_ASSISTANT_DOMAIN,
-        SERVICE_PLAY_MEDIA,
-        {
-            ATTR_ENTITY_ID: players,
-            "media_id": artist_uri(artist_id),
-            "media_type": Kind.ARTIST.value,
-            "radio_mode": True,
-            "enqueue": "replace",
-        },
-        blocking=True,
-    )
+    try:
+        songs = await catalog.artist_songs(artist_id, RADIO_ARTIST_SONGS)
+    except AppleMusicError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="request_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+    if not songs:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="no_results",
+            translation_placeholders={"query": artist_id},
+        )
+    first, *rest = await _async_station(mass, songs)
+    # The music starts with the first song, while the others are still queued.
+    await sonos.async_play(hass, entity_ids, [first], MediaPlayerEnqueue.REPLACE)
+    if rest:
+        await sonos.async_play(hass, entity_ids, rest, MediaPlayerEnqueue.ADD)

@@ -217,33 +217,42 @@ def music_assistant(hass: HomeAssistant) -> Generator[list[ServiceCall]]:
     entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
 
 
+def _mass_track(
+    name: str, item_id: str, domain: str = "apple_music"
+) -> SimpleNamespace:
+    """Return a track like the Music Assistant client returns it."""
+    return SimpleNamespace(
+        name=name,
+        artists=[SimpleNamespace(name="Angèle")],
+        album=SimpleNamespace(name="Brol"),
+        provider_mappings=[
+            SimpleNamespace(provider_domain=domain, item_id=item_id, available=True)
+        ],
+    )
+
+
+MASS_SIMILAR = [
+    _mass_track("Balance ton quoi", "1438000001"),
+    _mass_track("In a library only", "i.EYVbPO4"),
+    _mass_track("Spotify only", "1438000002", domain="spotify"),
+]
+
+
 @pytest.fixture
 def music_assistant_radio(
     hass: HomeAssistant,
     music_assistant: list[ServiceCall],  # noqa: ARG001 # pylint: disable=unused-argument
-) -> list[ServiceCall]:
-    """Give Music Assistant a player for each Sonos speaker, and its play action.
+) -> MagicMock:
+    """Give Music Assistant songs that are similar to any other.
 
-    Return what it is asked to play.
+    Return its client.
     """
-    registry = er.async_get(hass)
-    for unique_id, object_id in (
-        ("RINCON_1", "keuken_ma"),
-        ("RINCON_2", "woonkamer_ma"),
-    ):
-        registry.async_get_or_create(
-            "media_player",
-            "music_assistant",
-            unique_id,
-            suggested_object_id=object_id,
-        )
-    plays: list[ServiceCall] = []
-
-    async def play_media(call: ServiceCall) -> None:
-        plays.append(call)
-
-    hass.services.async_register("music_assistant", "play_media", play_media)
-    return plays
+    mass = MagicMock()
+    mass.music.similar_tracks = AsyncMock(return_value=MASS_SIMILAR)
+    entry = hass.config_entries.async_get_entry("mass")
+    assert entry is not None
+    entry.runtime_data = SimpleNamespace(mass=mass)
+    return mass
 
 
 def _mass_playlist(

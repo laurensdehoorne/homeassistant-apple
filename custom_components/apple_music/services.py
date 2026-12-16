@@ -231,16 +231,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await sonos.async_play_radio(hass, players, url, call.data.get(ATTR_NAME, url))
 
     async def async_play_artist_radio(call: ServiceCall) -> ServiceResponse:
-        """Play an endless station of an artist on Sonos speakers."""
+        """Play a station of an artist on Sonos speakers."""
         catalog = _catalog(hass)
         players = await _async_players(hass, call)
         if url := call.data.get(ATTR_URL):
             artist = _artist_from_url(url)
         else:
             artist = await _async_find_artist(catalog, call.data[ATTR_QUERY])
-        await music_assistant.async_play_artist_radio(
-            hass, sonos.async_coordinator_ids(hass, players), artist.id
-        )
+        await music_assistant.async_play_artist_radio(hass, catalog, players, artist.id)
         if not call.return_response:
             return None
         return {"items": [artist.as_dict(catalog.storefront)]}

@@ -20,7 +20,7 @@ from .conftest import (
 if TYPE_CHECKING:
     from unittest.mock import MagicMock
 
-    from homeassistant.core import HomeAssistant, ServiceCall
+    from homeassistant.core import HomeAssistant
     from pytest_homeassistant_custom_component.common import MockConfigEntry
     from pytest_homeassistant_custom_component.test_util.aiohttp import (
         AiohttpClientMocker,
@@ -400,34 +400,47 @@ async def _play_artist_radio(hass: HomeAssistant, **data: Any) -> Any:
 async def test_play_artist_radio(
     hass: HomeAssistant,
     soco: MagicMock,
-    music_assistant_radio: list[ServiceCall],
+    music_assistant_radio: MagicMock,
     data: dict[str, str],
 ) -> None:
-    """Test Music Assistant plays the station of an artist on the speaker."""
+    """Test a station is queued for Sonos to stream from Apple Music itself."""
     response = await _play_artist_radio(hass, **data)
 
-    assert [call.data for call in music_assistant_radio] == [
-        {
-            "entity_id": ["media_player.keuken_ma"],
-            "media_id": f"apple_music://artist/{ARTIST_ID}",
-            "media_type": "artist",
-            "radio_mode": True,
-            "enqueue": "replace",
-        }
-    ]
+    queued = [uri for uri, _ in _queued(soco)]
+    similar = "x-sonos-http:song%3a1438000001.mp4?sid=204&flags=8232&sn=28"
+    assert similar in queued
+    assert {SANTE, DEFILER, ALORS_ON_DANSE} <= set(queued)
+    assert len(queued) == len(set(queued))
+    assert all(uri.startswith("x-sonos-http:song%3a") for uri in queued)
+    assert not any("i.EYVbPO4" in uri or "1438000002" in uri for uri in queued)
+    soco.clear_queue.assert_called_once()
+    soco.play_from_queue.assert_called_once_with(0)
+    music_assistant_radio.music.similar_tracks.assert_called()
     assert response["items"][0]["id"] == ARTIST_ID
-    soco.clear_queue.assert_not_called()
 
 
 async def test_play_artist_radio_grouped(
-    hass: HomeAssistant, music_assistant_radio: list[ServiceCall]
+    hass: HomeAssistant, soco: MagicMock, music_assistant_radio: MagicMock
 ) -> None:
     """Test grouped speakers get the station once, on their coordinator."""
     await _play_artist_radio(
         hass, entity_id=[SONOS_PLAYER, GROUPED_PLAYER], query="stromae"
     )
 
-    assert music_assistant_radio[0].data["entity_id"] == ["media_player.keuken_ma"]
+    assert music_assistant_radio.music.similar_tracks.called
+    soco.clear_queue.assert_called_once()
+
+
+async def test_play_artist_radio_without_similar_songs(
+    hass: HomeAssistant, soco: MagicMock, music_assistant_radio: MagicMock
+) -> None:
+    """Test the artist's own songs still play when Music Assistant fails."""
+    music_assistant_radio.music.similar_tracks.side_effect = TimeoutError
+
+    await _play_artist_radio(hass, query="stromae")
+
+    assert {uri for uri, _ in _queued(soco)} >= {SANTE, DEFILER, ALORS_ON_DANSE}
+    assert not any("1438000001" in uri for uri, _ in _queued(soco))
 
 
 async def test_play_artist_radio_without_music_assistant(hass: HomeAssistant) -> None:
@@ -436,17 +449,6 @@ async def test_play_artist_radio_without_music_assistant(hass: HomeAssistant) ->
         await _play_artist_radio(hass, query="stromae")
 
     assert err.value.translation_key == "no_music_assistant"
-
-
-@pytest.mark.usefixtures("music_assistant")
-async def test_play_artist_radio_no_player(hass: HomeAssistant) -> None:
-    """Test artist radio says so when Music Assistant does not know the speaker."""
-    hass.services.async_register("music_assistant", "play_media", lambda _call: None)
-
-    with pytest.raises(HomeAssistantError) as err:
-        await _play_artist_radio(hass, query="stromae")
-
-    assert err.value.translation_key == "no_music_assistant_player"
 
 
 @pytest.mark.usefixtures("music_assistant_radio")
