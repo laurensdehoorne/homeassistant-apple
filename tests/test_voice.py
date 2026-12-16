@@ -221,29 +221,26 @@ async def test_play_without_music_assistant(
 async def test_play_artist_radio(
     hass: HomeAssistant,
     soco: MagicMock,
-    music_assistant_radio: list[ServiceCall],
+    music_assistant_radio: MagicMock,
     sentence: str,
     answer: str,
 ) -> None:
-    """Test asking for the radio of an artist plays its station in Music Assistant."""
+    """Test asking for the radio of an artist queues its station on Sonos."""
     assert await _say(hass, sentence) == answer
 
-    assert [call.data["entity_id"] for call in music_assistant_radio] == [
-        ["media_player.keuken_ma"]
-    ]
-    assert music_assistant_radio[0].data["media_id"] == "apple_music://artist/270954369"
-    soco.clear_queue.assert_not_called()
+    music_assistant_radio.music.similar_tracks.assert_called()
+    soco.clear_queue.assert_called_once()
 
 
 @pytest.mark.usefixtures("voice")
 async def test_play_artist_radio_in_english(
-    hass: HomeAssistant, music_assistant_radio: list[ServiceCall]
+    hass: HomeAssistant, music_assistant_radio: MagicMock
 ) -> None:
     """Test the English sentence and answer for the radio of an artist."""
     answer = await _say(hass, "play stromae radio on keuken", language="en")
 
     assert answer == "Playing Stromae radio on Keuken."
-    assert len(music_assistant_radio) == 1
+    music_assistant_radio.music.similar_tracks.assert_called()
 
 
 @pytest.mark.usefixtures("voice")

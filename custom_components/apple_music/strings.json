@@ -60,9 +60,6 @@
     },
     "no_music_assistant": {
       "message": "Artist radio needs Music Assistant with its Apple Music provider."
-    },
-    "no_music_assistant_player": {
-      "message": "Music Assistant has no player for the Sonos speaker {speaker}. Add the Sonos provider in Music Assistant."
     }
   },
   "selector": {
@@ -125,7 +122,7 @@
     },
     "play_artist_radio": {
       "name": "Play artist radio",
-      "description": "Plays an endless station of an artist on Sonos speakers: songs of the artist and of artists like them. Needs Music Assistant with its Apple Music provider.",
+      "description": "Plays a station of an artist on Sonos speakers: songs of the artist and songs like them, streamed from Apple Music. Needs Music Assistant with its Apple Music provider.",
       "fields": {
         "query": {
           "name": "Artist",

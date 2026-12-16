@@ -31,8 +31,8 @@ when your account has another id.
   queue, play now, play next or add to the queue.
 - **`apple_music.play_radio`**: play an internet radio stream on Sonos speakers,
   named like a station in the Sonos app.
-- **`apple_music.play_artist_radio`**: play an endless radio station of an artist,
-  through Music Assistant.
+- **`apple_music.play_artist_radio`**: play a radio station of an artist, put
+  together with Music Assistant.
 - **`apple_music.search`**: search the catalog and get the matches back, for
   scripts and AI voice assistants.
 
@@ -165,12 +165,12 @@ ask for a playlist find the playlists of the Apple Music catalog through it, lik
 Assistant show in the card's playlists and play by voice by name, like those in the
 Sonos favorites. Those playlists play on Sonos the way the Sonos app plays them.
 
-Music Assistant also plays **artist radio**: an endless station of songs by the
-artist and by artists like them, from its radio mode. Use the **Radio** button on
+With Music Assistant you also get **artist radio**: the most popular songs of the
+artist mixed with songs like them, about 50 in all. Use the **Radio** button on
 an artist in the card, say "speel Oasis radio in de keuken", or call
-`apple_music.play_artist_radio`. Music Assistant plays it on its own player for the
-Sonos speaker, so add the Sonos provider in Music Assistant too. It is not Apple's
-own artist station, which Sonos cannot start from a link.
+`apple_music.play_artist_radio`. Music Assistant only picks the songs: they are queued
+like any other music, so Sonos streams them from Apple Music itself, lossless included.
+It is not Apple's own artist station, which Sonos cannot start from a link.
 
 Without Music Assistant nothing changes, and "Oasis radio" plays like any search.
 
@@ -305,7 +305,7 @@ alone, by the sentences and by the tool.
   Assistant, to find them in the card
   and by voice, or play them by link. The card does not show the songs of a
   playlist.
-- Artist radio needs Music Assistant, and is its own radio mode rather than
+- Artist radio needs Music Assistant, stops after about 50 songs, and is not
   Apple's artist station. Without it, playing an artist plays their most popular
   songs.
 - Apple's chart feeds go down now and then. The media browser then shows the last
