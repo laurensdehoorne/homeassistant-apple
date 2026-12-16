@@ -304,3 +304,35 @@ def music_assistant_favorites(
     entry.runtime_data = SimpleNamespace(mass=mass)
     with patch("custom_components.apple_music.music_assistant.LIBRARY_PAGE", 2):
         yield mass
+
+
+def _mass_album(name: str, *mappings: tuple[str, str]) -> SimpleNamespace:
+    """Return an album like the Music Assistant client returns it."""
+    album = _mass_playlist(name, *mappings)
+    album.artists = [SimpleNamespace(name="Coldplay")]
+    return album
+
+
+MASS_FAVORITE_ALBUMS = [
+    _mass_album("Parachutes", ("apple_music", "1122782080")),
+    _mass_album("Spotify only", ("spotify", "6ZG5lRT77aJ3btmArcykra")),
+    _mass_album("In a library only", ("apple_music", "l.0EMR6fV")),
+]
+
+
+@pytest.fixture
+def music_assistant_albums(
+    hass: HomeAssistant,
+    music_assistant: list[ServiceCall],  # noqa: ARG001 # pylint: disable=unused-argument
+) -> MagicMock:
+    """Give Music Assistant favorite albums.
+
+    Return its client.
+    """
+    mass = MagicMock()
+    mass.music.get_library_albums = AsyncMock(return_value=MASS_FAVORITE_ALBUMS)
+    mass.get_media_item_image_url.side_effect = lambda item: item.image
+    entry = hass.config_entries.async_get_entry("mass")
+    assert entry is not None
+    entry.runtime_data = SimpleNamespace(mass=mass)
+    return mass

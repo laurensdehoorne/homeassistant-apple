@@ -9,6 +9,9 @@ const STRINGS = {
     volume_up: "Volume up",
     volume_of: "Volume of {speaker}",
     playlists: "Playlists",
+    my_albums: "My albums",
+    no_albums:
+      "There are no Apple Music albums in your Music Assistant favorites. Add them in Music Assistant.",
     no_playlists:
       "There are no Apple Music playlists in your Sonos favorites or Music Assistant favorites. Add them in the Sonos app or in Music Assistant.",
     top_songs: "Top songs",
@@ -63,6 +66,9 @@ const STRINGS = {
     volume_up: "Luider",
     volume_of: "Volume van {speaker}",
     playlists: "Afspeellijsten",
+    my_albums: "Mijn albums",
+    no_albums:
+      "Er staan geen Apple Music-albums in je Music Assistant-favorieten. Voeg ze toe in Music Assistant.",
     no_playlists:
       "Er staan geen Apple Music-afspeellijsten in je Sonos-favorieten of Music Assistant-favorieten. Voeg ze toe in de Sonos-app of in Music Assistant.",
     top_songs: "Top nummers",
@@ -121,6 +127,10 @@ const VOLUME_STEP = 0.05;
 const VOLUME_PENDING_MS = 2000;
 // The source Home Assistant's Sonos speakers name their line-in.
 const LINE_IN = "Line-in";
+// How Sonos names Apple Music in what it plays, and the song in it.
+const APPLE_MUSIC_SONG = /song(?:%3a|:)(\d+).*[?&]sid=204(?:&|$)/i;
+// A speaker knows the quality of a track a moment after it reports the track.
+const QUALITY_RETRY_MS = [1500, 4000];
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -157,6 +167,8 @@ const STYLE = `
   .now .art { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; flex: none; background: var(--secondary-background-color); display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color); }
   .now .meta { flex: 1; min-width: 0; }
   .now .controls { display: flex; align-items: center; gap: 4px; flex: none; }
+  .quality { display: inline-block; margin-top: 2px; padding: 0 6px; border: 1px solid var(--divider-color); border-radius: 6px; font-size: 0.7em; line-height: 1.6; color: var(--secondary-text-color); white-space: nowrap; }
+  .quality[hidden] { display: none; }
   .bar { display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; }
   .speaker { flex: 1; min-width: 0; height: 36px; border: none; background: none; padding: 0 4px; color: var(--secondary-text-color); font-size: 0.9em; text-overflow: ellipsis; cursor: pointer; }
   .volume { width: 96px; accent-color: var(--primary-color); }
@@ -473,12 +485,15 @@ class AppleMusicCard extends HTMLElement {
     // A radio stream names the station as the channel and the song on air as the title.
     const title = (onLineIn && lineIn?.name) || a.media_title || a.media_channel || t.nothing_playing;
     const sub = a.media_artist || (a.media_channel === title ? "" : a.media_channel);
+    this._followQuality(state);
+    const quality = this._qualityLabel();
     player.innerHTML = `
       <div class="now">
         ${art}
         <div class="meta">
           <div class="title">${esc(title)}</div>
           <div class="sub">${esc(sub ?? "")}</div>
+          <span class="quality" ${quality ? "" : "hidden"}>${esc(quality)}</span>
         </div>
         <div class="controls">
           <button class="icon" data-action="shuffle" title="${esc(t.shuffle)}" aria-pressed="${Boolean(a.shuffle)}">
@@ -500,6 +515,68 @@ class AppleMusicCard extends HTMLElement {
         <input class="volume" type="range" min="0" max="100" value="${Math.round(this._volume() * 100)}" aria-label="Volume">
         <button class="icon" data-volume="1" title="${esc(t.volume_up)}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
       </div>`;
+  }
+
+  // The audio quality of an Apple Music song, asked once for every song.
+  _followQuality(state) {
+    const song = APPLE_MUSIC_SONG.exec(state.attributes.media_content_id ?? "")?.[1];
+    const key = song ? `${this._speaker}|${song}` : undefined;
+    if (key === this._qualityKey) {
+      return;
+    }
+    this._qualityKey = key;
+    this._quality = undefined;
+    if (key) {
+      this._loadQuality(key, song, 0);
+    }
+  }
+
+  async _loadQuality(key, song, attempt) {
+    let answer;
+    try {
+      answer = await this._hass.callWS({ type: "apple_music/quality", entity_id: this._speaker });
+    } catch (_err) {
+      // The badge is extra, an older integration does not know the command.
+      return;
+    }
+    if (key !== this._qualityKey) {
+      return;
+    }
+    // Right after a skip the speaker can still answer for the song before.
+    const current = !answer.id || answer.id.endsWith(`:${song}`);
+    if (answer.quality && current) {
+      this._quality = answer.quality;
+      const badge = this.shadowRoot.querySelector(".quality");
+      if (badge) {
+        badge.textContent = this._qualityLabel();
+        badge.hidden = false;
+      }
+    } else if (attempt < QUALITY_RETRY_MS.length) {
+      setTimeout(() => {
+        if (key === this._qualityKey) {
+          this._loadQuality(key, song, attempt + 1);
+        }
+      }, QUALITY_RETRY_MS[attempt]);
+    }
+  }
+
+  _qualityLabel() {
+    const quality = this._quality;
+    if (!quality) {
+      return "";
+    }
+    if (quality.immersive) {
+      return "Dolby Atmos";
+    }
+    if (!quality.lossless) {
+      return "AAC";
+    }
+    const name = quality.sample_rate > 48000 ? "Hi-Res" : "Lossless";
+    if (!quality.bit_depth || !quality.sample_rate) {
+      return name;
+    }
+    const language = this._hass.locale?.language ?? "en";
+    return `${name} · ${quality.bit_depth}/${(quality.sample_rate / 1000).toLocaleString(language)}`;
   }
 
   _onPlayerClick(ev) {
@@ -907,6 +984,7 @@ class AppleMusicCard extends HTMLElement {
       }
       const tabs = [
         ["playlist", t.playlists],
+        ["favorite_album", t.my_albums],
         ["song", t.top_songs],
         ["album", t.top_albums],
         ...(this._config.radio?.length ? [["radio", t.radio]] : []),
@@ -984,6 +1062,11 @@ class AppleMusicCard extends HTMLElement {
       }
       const items = await this._playlists();
       return items.length ? this._playlistItems(items) : `<div class="status">${esc(t.no_playlists)}</div>`;
+    }
+    if (this._tab === "favorite_album") {
+      // A heart given in Music Assistant shows the next time the tab opens.
+      const { items } = await this._fetch({ type: "apple_music/favorite_albums" }, false);
+      return items.length ? this._albums(items) : `<div class="status">${esc(t.no_albums)}</div>`;
     }
     if (this._tab === "radio") {
       return this._stations();

@@ -11,7 +11,7 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from . import music_assistant
+from . import music_assistant, quality
 from .api import AppleMusicCatalog, AppleMusicError, CatalogItem
 from .const import CHART_KINDS, Kind
 from .helpers import async_playlists, get_catalog, is_sonos_player
@@ -29,7 +29,15 @@ type _Fetch = Callable[[AppleMusicCatalog], Awaitable[dict[str, list[CatalogItem
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the WebSocket commands of the Apple Music card."""
-    for command in (ws_charts, ws_album, ws_artist, ws_search, ws_playlists):
+    for command in (
+        ws_charts,
+        ws_album,
+        ws_artist,
+        ws_search,
+        ws_playlists,
+        ws_favorite_albums,
+        ws_quality,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
@@ -172,5 +180,44 @@ async def ws_playlists(
 
     async def fetch(_catalog: AppleMusicCatalog) -> dict[str, list[CatalogItem]]:
         return {"items": await async_playlists(hass, msg["entity_id"])}
+
+    await _async_send(hass, connection, msg, fetch)
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "apple_music/quality",
+        probatio.Required("entity_id"): cv.entity_id,
+    }
+)
+@websocket_api.async_response
+async def ws_quality(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send the audio quality of the track a Sonos speaker plays."""
+    if not is_sonos_player(hass, msg["entity_id"]):
+        connection.send_error(
+            msg["id"], "not_sonos", f"{msg['entity_id']} is not a Sonos speaker"
+        )
+        return
+    try:
+        result = await quality.async_quality(hass, msg["entity_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "sonos_error", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {probatio.Required("type"): "apple_music/favorite_albums"}
+)
+@websocket_api.async_response
+async def ws_favorite_albums(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send the Apple Music albums marked as favorite in Music Assistant."""
+
+    async def fetch(_catalog: AppleMusicCatalog) -> dict[str, list[CatalogItem]]:
+        return {"items": await music_assistant.async_favorite_albums(hass)}
 
     await _async_send(hass, connection, msg, fetch)

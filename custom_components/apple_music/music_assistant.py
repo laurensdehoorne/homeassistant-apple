@@ -1,4 +1,4 @@
-"""Apple Music playlists and artist radio through Music Assistant.
+"""Apple Music playlists, favorites and artist radio through Music Assistant.
 
 Apple's public search knows no playlists. Music Assistant, when it is installed with
 its Apple Music provider, searches the whole catalog, playlists included, and keeps
@@ -27,6 +27,8 @@ from .api import AppleMusicCatalog, AppleMusicError, CatalogItem, resize_artwork
 from .const import DOMAIN, REQUEST_TIMEOUT, Kind
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Sequence
+
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,8 +50,9 @@ RADIO_SIMILAR_SONGS = 15
 _PLAYLIST = re.compile(r"^apple_music(?:--[^:]+)?://playlist/(pl?\.[-a-zA-Z0-9]+)$")
 # Playlists of the catalog have ids like pl.77f96ce5, those of a library p.0EMR6fVX.
 _PLAYLIST_ID = re.compile(r"^pl?\.[-a-zA-Z0-9]+$")
-# Songs of the catalog have numeric ids, those of a library ids like i.EYVbPO4.
-_SONG_ID = re.compile(r"^\d+$")
+# Songs and albums of the catalog have numeric ids, those of a library ids like
+# i.EYVbPO4 and l.0EMR6fV.
+_CATALOG_ID = re.compile(r"^\d+$")
 
 
 async def async_search_playlists(
@@ -95,64 +98,88 @@ async def async_search_playlists(
 
 
 async def async_favorite_playlists(hass: HomeAssistant) -> list[CatalogItem]:
-    """Return every Apple Music playlist marked as favorite in Music Assistant.
+    """Return every Apple Music playlist marked as favorite in Music Assistant."""
+    if (mass := _client(hass)) is None:
+        return []
+    return await _async_favorites(
+        mass, mass.music.get_library_playlists, Kind.PLAYLIST, _PLAYLIST_ID
+    )
 
-    Music Assistant's get_library action names library items library://playlist/12,
+
+async def async_favorite_albums(hass: HomeAssistant) -> list[CatalogItem]:
+    """Return every Apple Music album marked as favorite in Music Assistant."""
+    if (mass := _client(hass)) is None:
+        return []
+    return await _async_favorites(
+        mass, mass.music.get_library_albums, Kind.ALBUM, _CATALOG_ID
+    )
+
+
+async def _async_favorites(
+    mass: Any,
+    get_library: Callable[..., Awaitable[Sequence[Any]]],
+    kind: Kind,
+    ids: re.Pattern[str],
+) -> list[CatalogItem]:
+    """Return the favorites of one kind that are on Apple Music.
+
+    Music Assistant's get_library action names library items library://album/12,
     without the Apple Music id, so the favorites come from its client, whose items
     keep the id of every provider they are on.
     """
-    entries = hass.config_entries.async_loaded_entries(MUSIC_ASSISTANT_DOMAIN)
-    if (
-        not entries
-        or (mass := getattr(getattr(entries[0], "runtime_data", None), "mass", None))
-        is None
-    ):
-        return []
-    playlists: list[CatalogItem] = []
+    favorites: list[CatalogItem] = []
     seen: set[str] = set()
     offset = 0
     try:
         while True:
             async with asyncio.timeout(REQUEST_TIMEOUT):
-                page = await mass.music.get_library_playlists(
+                page = await get_library(
                     favorite=True,
                     limit=LIBRARY_PAGE,
                     offset=offset,
                     order_by="sort_name",
                 )
-            for playlist in page:
-                if (item := _favorite(mass, playlist)) and item.id not in seen:
+            for media in page:
+                if (item := _favorite(mass, media, kind, ids)) and item.id not in seen:
                     seen.add(item.id)
-                    playlists.append(item)
+                    favorites.append(item)
             if len(page) < LIBRARY_PAGE:
-                return playlists
+                return favorites
             offset += LIBRARY_PAGE
     except Exception as err:  # noqa: BLE001 # pylint: disable=broad-exception-caught
-        # The favorites are extra, and the client raises its own errors: the
-        # playlists of the Sonos favorites show without them.
-        _LOGGER.debug("Music Assistant could not list the favorites: %s", err)
-        return playlists
+        # The favorites are extra, and the client raises its own errors: the card
+        # works without them.
+        _LOGGER.debug("Music Assistant could not list the favorite %ss: %s", kind, err)
+        return favorites
 
 
-def _favorite(mass: Any, playlist: Any) -> CatalogItem | None:
-    """Return a Music Assistant playlist as Apple Music playlist, if it is on it."""
-    item_id = next(
+def _apple_music_id(media: Any, ids: re.Pattern[str]) -> str | None:
+    """Return the Apple Music id of a Music Assistant item, if it has one like ids."""
+    return next(
         (
-            mapping.item_id
-            for mapping in playlist.provider_mappings
+            str(mapping.item_id)
+            for mapping in media.provider_mappings
             if mapping.provider_domain == APPLE_MUSIC_PROVIDER
             and mapping.available
-            and _PLAYLIST_ID.match(mapping.item_id)
+            and ids.match(mapping.item_id)
         ),
         None,
     )
-    if item_id is None:
+
+
+def _favorite(
+    mass: Any, media: Any, kind: Kind, ids: re.Pattern[str]
+) -> CatalogItem | None:
+    """Return a Music Assistant favorite as Apple Music item, if it is on it."""
+    if (item_id := _apple_music_id(media, ids)) is None:
         return None
-    image = mass.get_media_item_image_url(playlist)
+    image = mass.get_media_item_image_url(media)
+    artists = getattr(media, "artists", None)
     return CatalogItem(
-        kind=Kind.PLAYLIST,
+        kind=kind,
         id=item_id,
-        name=playlist.name or "",
+        name=media.name or "",
+        artist=artists[0].name if artists else None,
         artwork_url=resize_artwork(image) if image else None,
     )
 
@@ -172,17 +199,7 @@ def can_play_radio(hass: HomeAssistant) -> bool:
 
 def _song(track: Any) -> CatalogItem | None:
     """Return a Music Assistant track as Apple Music song, if it is in the catalog."""
-    item_id = next(
-        (
-            mapping.item_id
-            for mapping in track.provider_mappings
-            if mapping.provider_domain == APPLE_MUSIC_PROVIDER
-            and mapping.available
-            and _SONG_ID.match(mapping.item_id)
-        ),
-        None,
-    )
-    if item_id is None:
+    if (item_id := _apple_music_id(track, _CATALOG_ID)) is None:
         return None
     artists = getattr(track, "artists", None)
     album = getattr(track, "album", None)

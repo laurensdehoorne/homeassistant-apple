@@ -299,6 +299,15 @@ async def async_play_radio(
     )
 
 
+async def async_coordinator_address(
+    hass: HomeAssistant, entity_id: str
+) -> tuple[str, str]:
+    """Return the IP address and RINCON id of the group coordinator of a speaker."""
+    soco = _coordinator(hass, entity_id)
+    uid = await hass.async_add_executor_job(_call, getattr, soco, "uid")
+    return str(soco.ip_address), str(uid)
+
+
 async def async_playlists(hass: HomeAssistant, entity_id: str) -> list[CatalogItem]:
     """Return the Apple Music playlists in the Sonos favorites of a speaker."""
     soco = _coordinator(hass, entity_id)
