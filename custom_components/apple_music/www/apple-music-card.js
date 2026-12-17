@@ -25,6 +25,11 @@ const STRINGS = {
     show_list: "Show as a list",
     show_tiles: "Show as tiles",
     shuffle: "Shuffle",
+    repeat: "Repeat",
+    favorite: "Add to favorites",
+    unfavorite: "Remove from favorites",
+    recent: "Recently played",
+    no_recent: "Music Assistant has no recently played Apple Music songs or albums yet.",
     radio: "Radio",
     play_now: "Play now",
     play_next: "Play next",
@@ -82,6 +87,11 @@ const STRINGS = {
     show_list: "Toon als lijst",
     show_tiles: "Toon als tegels",
     shuffle: "Willekeurig afspelen",
+    repeat: "Herhalen",
+    favorite: "Aan favorieten toevoegen",
+    unfavorite: "Uit favorieten halen",
+    recent: "Recent gespeeld",
+    no_recent: "Music Assistant heeft nog geen recent gespeelde Apple Music-nummers of -albums.",
     radio: "Radio",
     play_now: "Nu afspelen",
     play_next: "Hierna afspelen",
@@ -122,6 +132,7 @@ const LAYOUT_KEY = "apple-music-card:playlist-layout";
 // The catalog changes slowly, the charts once a day.
 const CACHE_MS = 10 * 60 * 1000;
 const SEARCH_DELAY_MS = 350;
+const REPEAT_ICONS = { off: "mdi:repeat-off", all: "mdi:repeat", one: "mdi:repeat-once" };
 const VOLUME_STEP = 0.05;
 // How long a volume that was set counts, before the speaker reports it.
 const VOLUME_PENDING_MS = 2000;
@@ -486,7 +497,10 @@ class AppleMusicCard extends HTMLElement {
     const title = (onLineIn && lineIn?.name) || a.media_title || a.media_channel || t.nothing_playing;
     const sub = a.media_artist || (a.media_channel === title ? "" : a.media_channel);
     this._followQuality(state);
+    this._followFavorite(state);
     const quality = this._qualityLabel();
+    const favorite = this._favorite;
+    const repeat = a.repeat in REPEAT_ICONS ? a.repeat : "off";
     player.innerHTML = `
       <div class="now">
         ${art}
@@ -496,6 +510,9 @@ class AppleMusicCard extends HTMLElement {
           <span class="quality" ${quality ? "" : "hidden"}>${esc(quality)}</span>
         </div>
         <div class="controls">
+          <button class="icon" data-action="favorite" title="${esc(favorite ? t.unfavorite : t.favorite)}" aria-pressed="${favorite === true}" ${favorite === undefined ? "hidden" : ""}>
+            <ha-icon icon="${favorite ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
+          </button>
           <button class="icon" data-action="shuffle" title="${esc(t.shuffle)}" aria-pressed="${Boolean(a.shuffle)}">
             <ha-icon icon="${a.shuffle ? "mdi:shuffle-variant" : "mdi:shuffle-disabled"}"></ha-icon>
           </button>
@@ -503,6 +520,9 @@ class AppleMusicCard extends HTMLElement {
             <ha-icon icon="${playing ? "mdi:pause" : "mdi:play"}"></ha-icon>
           </button>
           <button class="icon" data-service="media_next_track"><ha-icon icon="mdi:skip-next"></ha-icon></button>
+          <button class="icon" data-action="repeat" title="${esc(t.repeat)}" aria-pressed="${repeat !== "off"}">
+            <ha-icon icon="${REPEAT_ICONS[repeat]}"></ha-icon>
+          </button>
         </div>
       </div>
       <div class="bar">
@@ -515,6 +535,57 @@ class AppleMusicCard extends HTMLElement {
         <input class="volume" type="range" min="0" max="100" value="${Math.round(this._volume() * 100)}" aria-label="Volume">
         <button class="icon" data-volume="1" title="${esc(t.volume_up)}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
       </div>`;
+  }
+
+  // Whether the song on air is a favorite in Music Assistant, asked once for every
+  // song. Without Music Assistant there is no heart.
+  _followFavorite(state) {
+    const song = APPLE_MUSIC_SONG.exec(state.attributes.media_content_id ?? "")?.[1];
+    const key = song && this._hass.services.music_assistant ? song : undefined;
+    if (key === this._favoriteKey) {
+      return;
+    }
+    this._favoriteKey = key;
+    this._favorite = undefined;
+    if (key) {
+      this._hass.callWS({ type: "apple_music/is_favorite", song_id: key }).then(
+        ({ favorite }) => {
+          if (key === this._favoriteKey) {
+            this._favorite = favorite ?? undefined;
+            this._showFavorite();
+          }
+        },
+        () => {
+          // The heart is extra, an older integration does not know the command.
+        },
+      );
+    }
+  }
+
+  _showFavorite() {
+    const button = this.shadowRoot.querySelector('[data-action="favorite"]');
+    if (button) {
+      const favorite = this._favorite;
+      button.hidden = favorite === undefined;
+      button.setAttribute("aria-pressed", String(favorite === true));
+      button.title = favorite ? this._t.unfavorite : this._t.favorite;
+      button.querySelector("ha-icon").setAttribute("icon", favorite ? "mdi:heart" : "mdi:heart-outline");
+    }
+  }
+
+  async _toggleFavorite() {
+    const key = this._favoriteKey;
+    const favorite = !this._favorite;
+    this._favorite = favorite;
+    this._showFavorite();
+    try {
+      await this._hass.callWS({ type: "apple_music/set_favorite", song_id: key, favorite });
+    } catch (_err) {
+      if (key === this._favoriteKey) {
+        this._favorite = !favorite;
+        this._showFavorite();
+      }
+    }
   }
 
   // The audio quality of an Apple Music song, asked once for every song.
@@ -586,6 +657,14 @@ class AppleMusicCard extends HTMLElement {
     } else if (button?.dataset.action === "shuffle") {
       const shuffle = !this._hass.states[this._speaker]?.attributes.shuffle;
       this._hass.callService("media_player", "shuffle_set", { shuffle }, { entity_id: this._speaker });
+    } else if (button?.dataset.action === "favorite") {
+      this._toggleFavorite();
+    } else if (button?.dataset.action === "repeat") {
+      // Off, then every song, then the song on air, like in the Sonos app.
+      const modes = Object.keys(REPEAT_ICONS);
+      const current = this._hass.states[this._speaker]?.attributes.repeat;
+      const repeat = modes[(modes.indexOf(current) + 1) % modes.length];
+      this._hass.callService("media_player", "repeat_set", { repeat }, { entity_id: this._speaker });
     } else if (button?.dataset.action === "line_in") {
       this._playLineIn();
     } else if (button?.dataset.volume) {
@@ -984,6 +1063,7 @@ class AppleMusicCard extends HTMLElement {
       }
       const tabs = [
         ["playlist", t.playlists],
+        ...(this._hass.services.music_assistant ? [["recent", t.recent]] : []),
         ["favorite_album", t.my_albums],
         ["song", t.top_songs],
         ["album", t.top_albums],
@@ -1062,6 +1142,14 @@ class AppleMusicCard extends HTMLElement {
       }
       const items = await this._playlists();
       return items.length ? this._playlistItems(items) : `<div class="status">${esc(t.no_playlists)}</div>`;
+    }
+    if (this._tab === "recent") {
+      // What Music Assistant played last, so it is read every time the tab opens.
+      const { songs, albums } = await this._fetch({ type: "apple_music/recent" }, false);
+      return (
+        this._section(t.songs, this._songs(songs), songs) + this._section(t.albums, this._albums(albums), albums) ||
+        `<div class="status">${esc(t.no_recent)}</div>`
+      );
     }
     if (this._tab === "favorite_album") {
       // A heart given in Music Assistant shows the next time the tab opens.

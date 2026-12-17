@@ -336,3 +336,70 @@ def music_assistant_albums(
     assert entry is not None
     entry.runtime_data = SimpleNamespace(mass=mass)
     return mass
+
+
+@pytest.fixture
+def music_assistant_recent(
+    hass: HomeAssistant,
+    music_assistant: list[ServiceCall],  # noqa: ARG001 # pylint: disable=unused-argument
+) -> MagicMock:
+    """Give Music Assistant a play history of references to provider items.
+
+    Return its client.
+    """
+    mass = MagicMock()
+    songs = [
+        SimpleNamespace(
+            name="Yellow",
+            uri="apple_music--wHd9x2h6://track/1122782084",
+            image=None,
+            artists=[SimpleNamespace(name="Coldplay")],
+            album=SimpleNamespace(name="Parachutes"),
+        ),
+        SimpleNamespace(
+            name="Not on Apple Music",
+            uri="spotify://track/6ZG5lRT77aJ3btmArcykra",
+            image=None,
+        ),
+    ]
+    albums = [
+        SimpleNamespace(
+            name="Parachutes",
+            uri="apple_music--wHd9x2h6://album/1122782080",
+            image="https://is1-ssl.mzstatic.com/image/thumb/Parachutes/600x600bb.jpg",
+        ),
+        SimpleNamespace(name="Duplicate", uri="apple_music://album/1122782080"),
+    ]
+
+    async def recently_played(**kwargs: Any) -> list[SimpleNamespace]:
+        return songs if kwargs["media_types"] == ["track"] else albums
+
+    mass.music.recently_played = AsyncMock(side_effect=recently_played)
+    mass.get_media_item_image_url.side_effect = lambda item: getattr(
+        item, "image", None
+    )
+    entry = hass.config_entries.async_get_entry("mass")
+    assert entry is not None
+    entry.runtime_data = SimpleNamespace(mass=mass)
+    return mass
+
+
+@pytest.fixture
+def music_assistant_track(
+    hass: HomeAssistant,
+    music_assistant: list[ServiceCall],  # noqa: ARG001 # pylint: disable=unused-argument
+) -> MagicMock:
+    """Give Music Assistant a track that is a favorite in its library.
+
+    Return its client.
+    """
+    mass = MagicMock()
+    mass.music.get_track = AsyncMock(
+        return_value=SimpleNamespace(item_id="42", favorite=True)
+    )
+    mass.music.add_item_to_favorites = AsyncMock()
+    mass.music.remove_item_from_favorites = AsyncMock()
+    entry = hass.config_entries.async_get_entry("mass")
+    assert entry is not None
+    entry.runtime_data = SimpleNamespace(mass=mass)
+    return mass
