@@ -153,6 +153,110 @@ async def _async_favorites(
         return favorites
 
 
+# Recently played items come as a reference to the item on its provider.
+_RECENT = re.compile(r"^apple_music(?:--[^:]+)?://(?:track|album)/(\d+)$")
+RECENT_LIMIT = 25
+
+
+async def async_recently_played(hass: HomeAssistant) -> dict[str, list[CatalogItem]]:
+    """Return the Apple Music songs and albums Music Assistant played last."""
+    result: dict[str, list[CatalogItem]] = {"songs": [], "albums": []}
+    if (mass := _client(hass)) is None:
+        return result
+    for group, kind, media_type in (
+        ("songs", Kind.SONG, "track"),
+        ("albums", Kind.ALBUM, "album"),
+    ):
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                played = await mass.music.recently_played(
+                    limit=RECENT_LIMIT, media_types=[media_type]
+                )
+        except Exception as err:  # noqa: BLE001 # pylint: disable=broad-exception-caught
+            # The history is extra, and the client raises its own errors.
+            _LOGGER.debug(
+                "Music Assistant could not list the recent %ss: %s", kind, err
+            )
+            continue
+        seen: set[str] = set()
+        for media in played:
+            if (item := _recent(mass, media, kind)) and item.id not in seen:
+                seen.add(item.id)
+                result[group].append(item)
+    return result
+
+
+async def async_is_favorite(hass: HomeAssistant, song_id: str) -> bool | None:
+    """Return whether an Apple Music song is a favorite in Music Assistant.
+
+    None when Music Assistant is not installed or cannot tell.
+    """
+    if (mass := _client(hass)) is None:
+        return None
+    track = await _async_track(mass, song_id)
+    return None if track is None else bool(track.favorite)
+
+
+async def async_set_favorite(
+    hass: HomeAssistant,
+    song_id: str,
+    favorite: bool,  # noqa: FBT001
+) -> None:
+    """Make an Apple Music song a favorite in Music Assistant, or take it out."""
+    if (mass := _client(hass)) is None:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="no_music_assistant"
+        )
+    try:
+        async with asyncio.timeout(REQUEST_TIMEOUT):
+            if favorite:
+                await mass.music.add_item_to_favorites(
+                    f"{APPLE_MUSIC_PROVIDER}://track/{song_id}"
+                )
+            elif (track := await _async_track(mass, song_id)) is not None:
+                # Only a song of the library can be a favorite to take out.
+                await mass.music.remove_item_from_favorites("track", track.item_id)
+    except Exception as err:  # pylint: disable=broad-exception-caught
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="request_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+
+
+async def _async_track(mass: Any, song_id: str) -> Any:
+    """Return the track of an Apple Music song as the library has it, if any."""
+    try:
+        async with asyncio.timeout(REQUEST_TIMEOUT):
+            return await mass.music.get_track(song_id, APPLE_MUSIC_PROVIDER)
+    except Exception as err:  # noqa: BLE001 # pylint: disable=broad-exception-caught
+        # The heart is extra, and the client raises its own errors.
+        _LOGGER.debug("Music Assistant has no track %s: %s", song_id, err)
+        return None
+
+
+def _recent(mass: Any, media: Any, kind: Kind) -> CatalogItem | None:
+    """Return a recently played item as Apple Music item, if it is on it."""
+    if getattr(media, "provider_mappings", None):
+        item_id = _apple_music_id(media, _CATALOG_ID)
+    else:
+        match = _RECENT.match(getattr(media, "uri", None) or "")
+        item_id = match.group(1) if match else None
+    if item_id is None:
+        return None
+    image = mass.get_media_item_image_url(media)
+    artists = getattr(media, "artists", None)
+    album = getattr(media, "album", None)
+    return CatalogItem(
+        kind=kind,
+        id=item_id,
+        name=media.name or "",
+        artist=artists[0].name if artists else None,
+        album=album.name if album and kind is Kind.SONG else None,
+        artwork_url=resize_artwork(image) if image else None,
+    )
+
+
 def _apple_music_id(media: Any, ids: re.Pattern[str]) -> str | None:
     """Return the Apple Music id of a Music Assistant item, if it has one like ids."""
     return next(

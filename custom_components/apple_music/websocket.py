@@ -36,6 +36,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_search,
         ws_playlists,
         ws_favorite_albums,
+        ws_recent,
+        ws_is_favorite,
+        ws_set_favorite,
         ws_quality,
     ):
         websocket_api.async_register_command(hass, command)
@@ -221,3 +224,53 @@ async def ws_favorite_albums(
         return {"items": await music_assistant.async_favorite_albums(hass)}
 
     await _async_send(hass, connection, msg, fetch)
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "apple_music/recent"})
+@websocket_api.async_response
+async def ws_recent(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send the Apple Music songs and albums Music Assistant played last."""
+
+    async def fetch(_catalog: AppleMusicCatalog) -> dict[str, list[CatalogItem]]:
+        return await music_assistant.async_recently_played(hass)
+
+    await _async_send(hass, connection, msg, fetch)
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "apple_music/is_favorite",
+        probatio.Required("song_id"): probatio.Match(r"^\d+$"),
+    }
+)
+@websocket_api.async_response
+async def ws_is_favorite(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send whether a song is a favorite in Music Assistant, null if unknown."""
+    connection.send_result(
+        msg["id"],
+        {"favorite": await music_assistant.async_is_favorite(hass, msg["song_id"])},
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "apple_music/set_favorite",
+        probatio.Required("song_id"): probatio.Match(r"^\d+$"),
+        probatio.Required("favorite"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_favorite(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make a song a favorite in Music Assistant, or take it out."""
+    try:
+        await music_assistant.async_set_favorite(hass, msg["song_id"], msg["favorite"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "music_assistant_error", str(err))
+        return
+    connection.send_result(msg["id"], {"favorite": msg["favorite"]})

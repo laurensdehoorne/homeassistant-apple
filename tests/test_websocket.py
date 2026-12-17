@@ -304,3 +304,147 @@ async def test_favorite_albums_not_loaded(
     response = await _send(hass_ws_client, type="apple_music/favorite_albums")
 
     assert not response["success"]
+
+
+async def test_recent(
+    hass_ws_client: WebSocketGenerator, music_assistant_recent: MagicMock
+) -> None:
+    """Test the card gets the Apple Music songs and albums played last."""
+    response = await _send(hass_ws_client, type="apple_music/recent")
+
+    songs = response["result"]["songs"]
+    assert [(song["id"], song["name"], song["album"]) for song in songs] == [
+        ("1122782084", "Yellow", "Parachutes")
+    ]
+    albums = response["result"]["albums"]
+    assert [(album["id"], album["artist"]) for album in albums] == [
+        ("1122782080", None)
+    ]
+    assert albums[0]["artwork_url"].endswith("/600x600bb.jpg")
+    assert music_assistant_recent.music.recently_played.call_count == 2
+
+
+async def test_recent_without_music_assistant(
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Test there is no history without Music Assistant."""
+    response = await _send(hass_ws_client, type="apple_music/recent")
+
+    assert response["result"] == {"songs": [], "albums": []}
+
+
+async def test_recent_music_assistant_fails(
+    hass_ws_client: WebSocketGenerator, music_assistant_recent: MagicMock
+) -> None:
+    """Test the card works when Music Assistant cannot give its history."""
+    music_assistant_recent.music.recently_played.side_effect = ConnectionError(
+        "Music Assistant is not connected"
+    )
+
+    response = await _send(hass_ws_client, type="apple_music/recent")
+
+    assert response["result"] == {"songs": [], "albums": []}
+
+
+async def test_is_favorite(
+    hass_ws_client: WebSocketGenerator, music_assistant_track: MagicMock
+) -> None:
+    """Test the card learns a song is a favorite in Music Assistant."""
+    response = await _send(
+        hass_ws_client, type="apple_music/is_favorite", song_id="1122782084"
+    )
+
+    assert response["result"] == {"favorite": True}
+    music_assistant_track.music.get_track.assert_awaited_once_with(
+        "1122782084", "apple_music"
+    )
+
+
+async def test_is_favorite_unknown(
+    hass_ws_client: WebSocketGenerator, music_assistant_track: MagicMock
+) -> None:
+    """Test there is no answer when Music Assistant cannot find the song."""
+    music_assistant_track.music.get_track.side_effect = ConnectionError("Gone")
+
+    response = await _send(
+        hass_ws_client, type="apple_music/is_favorite", song_id="1122782084"
+    )
+
+    assert response["result"] == {"favorite": None}
+
+
+async def test_is_favorite_without_music_assistant(
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Test there is no heart without Music Assistant."""
+    response = await _send(
+        hass_ws_client, type="apple_music/is_favorite", song_id="1122782084"
+    )
+
+    assert response["result"] == {"favorite": None}
+
+
+async def test_set_favorite(
+    hass_ws_client: WebSocketGenerator, music_assistant_track: MagicMock
+) -> None:
+    """Test a song becomes a favorite in Music Assistant."""
+    response = await _send(
+        hass_ws_client,
+        type="apple_music/set_favorite",
+        song_id="1122782084",
+        favorite=True,
+    )
+
+    assert response["result"] == {"favorite": True}
+    music_assistant_track.music.add_item_to_favorites.assert_awaited_once_with(
+        "apple_music://track/1122782084"
+    )
+
+
+async def test_unset_favorite(
+    hass_ws_client: WebSocketGenerator, music_assistant_track: MagicMock
+) -> None:
+    """Test a song is taken out of the favorites by its id in the library."""
+    response = await _send(
+        hass_ws_client,
+        type="apple_music/set_favorite",
+        song_id="1122782084",
+        favorite=False,
+    )
+
+    assert response["result"] == {"favorite": False}
+    music_assistant_track.music.remove_item_from_favorites.assert_awaited_once_with(
+        "track", "42"
+    )
+
+
+async def test_set_favorite_fails(
+    hass_ws_client: WebSocketGenerator, music_assistant_track: MagicMock
+) -> None:
+    """Test the card gets an error when Music Assistant refuses the favorite."""
+    music_assistant_track.music.add_item_to_favorites.side_effect = ConnectionError(
+        "Gone"
+    )
+
+    response = await _send(
+        hass_ws_client,
+        type="apple_music/set_favorite",
+        song_id="1122782084",
+        favorite=True,
+    )
+
+    assert response["error"]["code"] == "music_assistant_error"
+
+
+async def test_set_favorite_without_music_assistant(
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Test a favorite cannot be set without Music Assistant."""
+    response = await _send(
+        hass_ws_client,
+        type="apple_music/set_favorite",
+        song_id="1122782084",
+        favorite=True,
+    )
+
+    assert response["error"]["code"] == "music_assistant_error"

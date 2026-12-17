@@ -112,6 +112,13 @@ line_in:
   script: script.platenspeler
 ```
 
+With Music Assistant the **Recently played** tab holds the Apple Music songs and albums
+it played last, newest first. The repeat button next to skip cycles between off, every
+song and the song on air, like in the Sonos app.
+
+With Music Assistant a heart next to the buttons of the song on air makes it a favorite
+in Music Assistant, and takes it out again.
+
 The **My albums** tab holds the Apple Music albums marked as favorite in Music
 Assistant.
 
