@@ -133,7 +133,7 @@ const LAYOUT_KEY = "apple-music-card:playlist-layout";
 const CACHE_MS = 10 * 60 * 1000;
 const SEARCH_DELAY_MS = 350;
 const REPEAT_ICONS = { off: "mdi:repeat-off", all: "mdi:repeat", one: "mdi:repeat-once" };
-const VOLUME_STEP = 0.01;
+const VOLUME_STEP = 0.005;
 // How long a volume that was set counts, before the speaker reports it.
 const VOLUME_PENDING_MS = 2000;
 // The source Home Assistant's Sonos speakers name their line-in.
@@ -532,7 +532,7 @@ class AppleMusicCard extends HTMLElement {
         ${lineInButton}
         <select class="speaker" aria-label="${esc(t.speaker)}">${options}</select>
         <button class="icon" data-volume="-1" title="${esc(t.volume_down)}"><ha-icon icon="mdi:volume-minus"></ha-icon></button>
-        <input class="volume" type="range" min="0" max="100" value="${Math.round(this._volume() * 100)}" aria-label="Volume">
+        <input class="volume" type="range" min="0" max="100" step="0.5" value="${Math.round(this._volume() * 200) / 2}" aria-label="Volume">
         <button class="icon" data-volume="1" title="${esc(t.volume_up)}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
       </div>`;
   }
@@ -712,7 +712,7 @@ class AppleMusicCard extends HTMLElement {
     const change = volume - this._volume();
     for (const id of members) {
       const level = members.length > 1 ? this._level(id) + change : volume;
-      const rounded = Math.round(Math.min(1, Math.max(0, level)) * 100) / 100;
+      const rounded = Math.round(Math.min(1, Math.max(0, level)) * 1000) / 1000;
       this._levels.set(id, { level: rounded, time: Date.now() });
       this._hass.callService("media_player", "volume_set", { volume_level: rounded }, { entity_id: id });
     }
