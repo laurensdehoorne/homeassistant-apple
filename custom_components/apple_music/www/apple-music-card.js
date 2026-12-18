@@ -133,7 +133,7 @@ const LAYOUT_KEY = "apple-music-card:playlist-layout";
 const CACHE_MS = 10 * 60 * 1000;
 const SEARCH_DELAY_MS = 350;
 const REPEAT_ICONS = { off: "mdi:repeat-off", all: "mdi:repeat", one: "mdi:repeat-once" };
-const VOLUME_STEP = 0.05;
+const VOLUME_STEP = 0.01;
 // How long a volume that was set counts, before the speaker reports it.
 const VOLUME_PENDING_MS = 2000;
 // The source Home Assistant's Sonos speakers name their line-in.
