@@ -338,6 +338,37 @@ def music_assistant_albums(
     return mass
 
 
+def _mass_song(name: str, *mappings: tuple[str, str]) -> SimpleNamespace:
+    """Return a track like the Music Assistant client returns it."""
+    song = _mass_album(name, *mappings)
+    song.album = SimpleNamespace(name="Parachutes")
+    return song
+
+
+MASS_FAVORITE_SONGS = [
+    _mass_song("Yellow", ("apple_music", "1122782084")),
+    _mass_song("Spotify only", ("spotify", "6ZG5lRT77aJ3btmArcykra")),
+]
+
+
+@pytest.fixture
+def music_assistant_songs(
+    hass: HomeAssistant,
+    music_assistant: list[ServiceCall],  # noqa: ARG001 # pylint: disable=unused-argument
+) -> MagicMock:
+    """Give Music Assistant favorite songs.
+
+    Return its client.
+    """
+    mass = MagicMock()
+    mass.music.get_library_tracks = AsyncMock(return_value=MASS_FAVORITE_SONGS)
+    mass.get_media_item_image_url.side_effect = lambda item: item.image
+    entry = hass.config_entries.async_get_entry("mass")
+    assert entry is not None
+    entry.runtime_data = SimpleNamespace(mass=mass)
+    return mass
+
+
 @pytest.fixture
 def music_assistant_recent(
     hass: HomeAssistant,

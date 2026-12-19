@@ -115,6 +115,15 @@ async def async_favorite_albums(hass: HomeAssistant) -> list[CatalogItem]:
     )
 
 
+async def async_favorite_songs(hass: HomeAssistant) -> list[CatalogItem]:
+    """Return every Apple Music song marked as favorite in Music Assistant."""
+    if (mass := _client(hass)) is None:
+        return []
+    return await _async_favorites(
+        mass, mass.music.get_library_tracks, Kind.SONG, _CATALOG_ID
+    )
+
+
 async def _async_favorites(
     mass: Any,
     get_library: Callable[..., Awaitable[Sequence[Any]]],
@@ -279,11 +288,13 @@ def _favorite(
         return None
     image = mass.get_media_item_image_url(media)
     artists = getattr(media, "artists", None)
+    album = getattr(media, "album", None)
     return CatalogItem(
         kind=kind,
         id=item_id,
         name=media.name or "",
         artist=artists[0].name if artists else None,
+        album=album.name if album and kind is Kind.SONG else None,
         artwork_url=resize_artwork(image) if image else None,
     )
 

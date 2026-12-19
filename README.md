@@ -120,7 +120,7 @@ With Music Assistant a heart next to the buttons of the song on air makes it a f
 in Music Assistant, and takes it out again.
 
 The **My albums** tab holds the Apple Music albums marked as favorite in Music
-Assistant.
+Assistant, and **My songs** the songs.
 
 The card shows what plays on the chosen speaker, with the audio quality of an Apple
 Music song as the speaker reports it, like "Lossless · 24/48", and with buttons to shuffle, pause and
