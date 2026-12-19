@@ -236,6 +236,13 @@ const STYLE = `
   .chip:hover { border-color: var(--primary-color); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px 12px; padding: 4px 16px 8px; }
   .tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: start; }
+  .tile .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .now .title.long { text-overflow: clip; }
+  .now .title.long span { display: inline-block; }
+  @media (prefers-reduced-motion: no-preference) {
+    .now .title.long span { animation: slide var(--slide-time, 6s) ease-in-out 1.5s infinite alternate; }
+  }
+  @keyframes slide { to { transform: translateX(calc(-1 * var(--slide, 0px))); } }
   .tile .art { width: 100%; aspect-ratio: 1; border-radius: 6px; object-fit: cover; background: var(--secondary-background-color); }
   .artists { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 16px 8px; }
   .detail { display: flex; gap: 16px; align-items: center; padding: 4px 16px 8px; }
@@ -545,7 +552,7 @@ class AppleMusicCard extends HTMLElement {
       <div class="now">
         ${art}
         <div class="meta">
-          <div class="title">${esc(title)}</div>
+          <div class="title"><span>${esc(title)}</span></div>
           <div class="sub">${esc(sub ?? "")}</div>
           <span class="quality" ${quality ? "" : "hidden"}>${esc(quality)}</span>
         </div>
@@ -575,6 +582,25 @@ class AppleMusicCard extends HTMLElement {
         <input class="volume" type="range" min="0" max="100" step="0.5" value="${Math.round(this._volume() * 200) / 2}" aria-label="Volume">
         <button class="icon" data-volume="1" title="${esc(t.volume_up)}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
       </div>`;
+    this._slideTitle();
+  }
+
+  // A song title that does not fit slides back and forth, slowly, so it can be read in
+  // full. People who asked their system for less motion keep the ellipsis.
+  _slideTitle() {
+    const title = this.shadowRoot.querySelector(".now .title");
+    const text = title?.firstElementChild;
+    if (!text) {
+      return;
+    }
+    // An inline span reports no scrollWidth, its box does hold the whole text.
+    const over = Math.ceil(text.getBoundingClientRect().width - title.clientWidth);
+    if (over > 2) {
+      title.style.setProperty("--slide", `${over}px`);
+      title.style.setProperty("--slide-time", `${Math.max(4, over / 25)}s`);
+      title.classList.add("long");
+      title.title = text.textContent;
+    }
   }
 
   // Whether the song on air is a favorite in Music Assistant, asked once for every
