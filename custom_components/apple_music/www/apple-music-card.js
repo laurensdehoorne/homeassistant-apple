@@ -7,6 +7,8 @@ const STRINGS = {
     group: "Group speakers",
     volume_down: "Volume down",
     volume_up: "Volume up",
+    pause: "Pause",
+    next_track: "Next song",
     volume_of: "Volume of {speaker}",
     playlists: "Playlists",
     my_albums: "My albums",
@@ -73,6 +75,8 @@ const STRINGS = {
     group: "Speakers groeperen",
     volume_down: "Zachter",
     volume_up: "Luider",
+    pause: "Pauzeren",
+    next_track: "Volgend nummer",
     volume_of: "Volume van {speaker}",
     playlists: "Afspeellijsten",
     my_albums: "Mijn albums",
@@ -178,7 +182,7 @@ const artwork = (url, size) => (url ? url.replace(/(\.mzstatic\.com\/.*)600x600/
 
 const STYLE = `
   :host { display: block; }
-  ha-card { overflow: hidden; }
+  ha-card { overflow: hidden; container-type: inline-size; }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
   input, select { font: inherit; color: var(--primary-text-color); }
   .player { border-bottom: 1px solid var(--divider-color); }
@@ -186,13 +190,15 @@ const STYLE = `
   .now .art { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; flex: none; background: var(--secondary-background-color); display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color); }
   .now .meta { flex: 1; min-width: 0; }
   .now .controls { display: flex; align-items: center; gap: 4px; flex: none; }
-  .quality { display: inline-block; margin-top: 2px; padding: 0 6px; border: 1px solid var(--divider-color); border-radius: 6px; font-size: 0.7em; line-height: 1.6; color: var(--secondary-text-color); white-space: nowrap; }
+  .quality { display: inline-block; margin-top: 2px; padding: 0 6px; border: 1px solid var(--divider-color); border-radius: 6px; font-size: 0.75em; line-height: 1.6; color: var(--secondary-text-color); white-space: nowrap; }
   .quality[hidden] { display: none; }
   .bar { display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; }
   .speaker { flex: 1; min-width: 0; height: 36px; border: none; background: none; padding: 0 4px; color: var(--secondary-text-color); font-size: 0.9em; text-overflow: ellipsis; cursor: pointer; }
   .volume { width: 96px; accent-color: var(--primary-color); }
   .icon { width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--secondary-text-color); }
-  .icon:hover, .icon:focus-visible { background: var(--secondary-background-color); color: var(--primary-text-color); outline: none; }
+  @media (hover: hover) { .icon:hover { background: var(--secondary-background-color); color: var(--primary-text-color); } }
+  .icon:active { background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .icon:focus-visible, .tab:focus-visible, .chip:focus-visible { background: var(--secondary-background-color); color: var(--primary-text-color); outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .icon.accent, .icon[aria-expanded="true"], .icon[aria-pressed="true"] { color: var(--primary-color); }
   .groups { display: flex; flex-direction: column; gap: 8px; padding: 4px 16px 12px; border-bottom: 1px solid var(--divider-color); }
   .groups[hidden] { display: none; }
@@ -239,8 +245,33 @@ const STYLE = `
   .detail .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .back { display: inline-flex; align-items: center; gap: 4px; margin: 0 8px; padding: 6px 8px; border-radius: 16px; color: var(--secondary-text-color); }
   .back:hover { color: var(--primary-text-color); }
-  @media (max-width: 420px) {
-    .volume { display: none; }
+  /* Fingers need 44px; the card is built with a mouse in mind at 36 to 40. */
+  @media (pointer: coarse) {
+    .icon, .tab, .speaker, .chip { min-width: 44px; min-height: 44px; }
+    .tabs .layout { width: 44px; height: 44px; }
+    .volume { height: 44px; }
+    .member { min-height: 44px; }
+  }
+
+  /* Narrow card (wall panel popup, phone): measured on the card itself, not on the screen.
+     Play is the one big control, the rest keeps a 44px touch target, the volume slider gets its own row. */
+  @container (max-width: 400px) {
+    .now { flex-wrap: wrap; row-gap: 4px; }
+    .now .art { width: 56px; height: 56px; }
+    .now .controls { flex: 1 0 100%; justify-content: space-between; gap: 0; padding: 0 4px; }
+    .now .controls .icon { width: 44px; height: 44px; }
+    .now .controls [data-service="media_play_pause"] { width: 52px; height: 52px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+    .now .controls [data-service="media_play_pause"]:hover { background: var(--primary-color); color: var(--text-primary-color, #fff); filter: brightness(1.1); }
+    .bar { flex-wrap: wrap; row-gap: 2px; }
+    .bar .speaker { flex: 1 1 calc(100% - 52px); }
+    .bar .icon[data-volume] { width: 44px; height: 44px; }
+    .volume { display: block; flex: 1; width: auto; min-width: 0; }
+    .content { max-height: min(var(--apple-music-height, 520px), max(200px, calc(100dvh - 300px))); }
+    .actions { padding-left: 16px; }
+    .field { margin: 12px 12px 0; padding: 0 8px 0 12px; gap: 6px; }
+    .field input { font-size: 0.9em; text-overflow: ellipsis; }
+    .tabs { padding: 4px 12px 8px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent); }
+    .tabs::-webkit-scrollbar { display: none; }
     .detail .cover { width: 80px; height: 80px; }
   }
 `;
@@ -525,10 +556,10 @@ class AppleMusicCard extends HTMLElement {
           <button class="icon" data-action="shuffle" title="${esc(t.shuffle)}" aria-pressed="${Boolean(a.shuffle)}">
             <ha-icon icon="${a.shuffle ? "mdi:shuffle-variant" : "mdi:shuffle-disabled"}"></ha-icon>
           </button>
-          <button class="icon" data-service="media_play_pause" title="${esc(t.play)}">
+          <button class="icon" data-service="media_play_pause" title="${esc(playing ? t.pause : t.play)}" aria-label="${esc(playing ? t.pause : t.play)}">
             <ha-icon icon="${playing ? "mdi:pause" : "mdi:play"}"></ha-icon>
           </button>
-          <button class="icon" data-service="media_next_track"><ha-icon icon="mdi:skip-next"></ha-icon></button>
+          <button class="icon" data-service="media_next_track" title="${esc(t.next_track)}" aria-label="${esc(t.next_track)}"><ha-icon icon="mdi:skip-next"></ha-icon></button>
           <button class="icon" data-action="repeat" title="${esc(t.repeat)}" aria-pressed="${repeat !== "off"}">
             <ha-icon icon="${REPEAT_ICONS[repeat]}"></ha-icon>
           </button>
@@ -1061,7 +1092,28 @@ class AppleMusicCard extends HTMLElement {
     }
     if (id === this._renderId) {
       content.innerHTML = header + body;
+      this._fitTabs();
     }
+  }
+
+  // The tabs scroll sideways on a narrow card: the chosen one comes into view and a
+  // faded edge shows on the side where more tabs wait.
+  _fitTabs() {
+    const tabs = this.shadowRoot.querySelector(".content .tabs");
+    if (!tabs) {
+      return;
+    }
+    const fade = () => {
+      const max = tabs.scrollWidth - tabs.clientWidth;
+      tabs.style.setProperty("--fade-l", tabs.scrollLeft > 4 ? "28px" : "0px");
+      tabs.style.setProperty("--fade-r", tabs.scrollLeft < max - 4 ? "28px" : "0px");
+    };
+    const active = tabs.querySelector('.tab[aria-pressed="true"]');
+    if (active) {
+      tabs.scrollLeft = active.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
+    }
+    tabs.addEventListener("scroll", fade, { passive: true });
+    fade();
   }
 
   _header(item) {
@@ -1070,7 +1122,7 @@ class AppleMusicCard extends HTMLElement {
       if (this._query) {
         return "";
       }
-      const tabs = [
+      const tabList = [
         ["playlist", t.playlists],
         ...(this._hass.services.music_assistant ? [["recent", t.recent]] : []),
         ["favorite_album", t.my_albums],
@@ -1078,7 +1130,8 @@ class AppleMusicCard extends HTMLElement {
         ["song", t.top_songs],
         ["album", t.top_albums],
         ...(this._config.radio?.length ? [["radio", t.radio]] : []),
-      ]
+      ];
+      const tabs = tabList
         .map(([tab, label]) => `<button class="tab" data-action="tab" data-tab="${tab}" aria-pressed="${tab === this._tab}">${esc(label)}</button>`)
         .join("");
       const list = this._layout === "list";
