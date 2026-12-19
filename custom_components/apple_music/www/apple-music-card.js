@@ -280,6 +280,8 @@ const STYLE = `
     .tabs { padding: 4px 12px 8px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent); }
     .tabs::-webkit-scrollbar { display: none; }
     .detail .cover { width: 80px; height: 80px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px 8px; padding: 4px 12px 8px; }
+    .tile .title, .tile .sub { font-size: 0.8125em; }
   }
 `;
 
