@@ -1128,13 +1128,21 @@ class AppleMusicCard extends HTMLElement {
       const query = this._query;
       // Apple's search knows no playlists: they come from the Sonos favorites and,
       // when it is installed, from Music Assistant.
-      const [{ songs, albums, artists, playlists: found = [] }, favorites] = await Promise.all([
+      // The favorite songs of Music Assistant are searched too, and come first.
+      const [{ songs: foundSongs, albums, artists, playlists: found = [] }, favorites, mySongs] = await Promise.all([
         this._fetch({ type: "apple_music/search", query }),
         this._playlists().then(
           (items) => items.filter((item) => matches(item.name, query)),
           () => [],
         ),
+        this._hass.services.music_assistant
+          ? this._fetch({ type: "apple_music/favorite_songs" }, false).then(
+              ({ items }) => items.filter((song) => matches(`${song.name} ${song.artist ?? ""} ${song.album ?? ""}`, query)),
+              () => [],
+            )
+          : [],
       ]);
+      const songs = [...mySongs, ...foundSongs.filter((song) => !mySongs.some((mine) => mine.id === song.id))];
       const playlists = [...favorites, ...found.filter((item) => !favorites.some((favorite) => favorite.id === item.id))];
       const body =
         this._section(t.playlists, this._playlistItems(playlists), playlists) +
