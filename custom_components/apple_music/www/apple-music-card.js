@@ -11,6 +11,7 @@ const STRINGS = {
     playlists: "Playlists",
     my_albums: "My albums",
     my_songs: "My songs",
+    favorite_song: "Favorite song",
     no_favorite_songs:
       "There are no Apple Music songs in your Music Assistant favorites. Add them in Music Assistant.",
     no_albums:
@@ -76,6 +77,7 @@ const STRINGS = {
     playlists: "Afspeellijsten",
     my_albums: "Mijn albums",
     my_songs: "Mijn nummers",
+    favorite_song: "Favoriet nummer",
     no_favorite_songs:
       "Er staan geen Apple Music-nummers in je Music Assistant-favorieten. Voeg ze toe in Music Assistant.",
     no_albums:
@@ -204,6 +206,7 @@ const STYLE = `
   .member-volume { width: 45%; max-width: 200px; accent-color: var(--primary-color); }
   .field .icon { margin-right: -8px; }
   .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fav { --mdc-icon-size: 14px; color: var(--primary-color); margin-right: 4px; vertical-align: -2px; }
   .sub { color: var(--secondary-text-color); font-size: 0.875em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .field { display: flex; align-items: center; gap: 8px; margin: 12px 16px 0; padding: 0 12px; height: 44px; border-radius: 22px; background: var(--secondary-background-color); color: var(--secondary-text-color); }
   .field input { flex: 1; min-width: 0; border: none; background: none; outline: none; height: 100%; }
@@ -1137,7 +1140,9 @@ class AppleMusicCard extends HTMLElement {
         ),
         this._hass.services.music_assistant
           ? this._fetch({ type: "apple_music/favorite_songs" }, false).then(
-              ({ items }) => items.filter((song) => matches(`${song.name} ${song.artist ?? ""} ${song.album ?? ""}`, query)),
+              ({ items }) => items
+                .filter((song) => matches(`${song.name} ${song.artist ?? ""} ${song.album ?? ""}`, query))
+                .map((song) => ({ ...song, favorite: true })),
               () => [],
             )
           : [],
@@ -1173,7 +1178,9 @@ class AppleMusicCard extends HTMLElement {
     }
     if (this._tab === "favorite_song") {
       const { items } = await this._fetch({ type: "apple_music/favorite_songs" }, false);
-      return items.length ? this._songs(items) : `<div class="status">${esc(t.no_favorite_songs)}</div>`;
+      return items.length
+        ? this._songs(items.map((song) => ({ ...song, favorite: true })))
+        : `<div class="status">${esc(t.no_favorite_songs)}</div>`;
     }
     if (this._tab === "radio") {
       return this._stations();
@@ -1208,7 +1215,7 @@ class AppleMusicCard extends HTMLElement {
           <div class="row">
             ${thumb}
             <button class="meta" data-action="play" data-url="${esc(song.url)}" data-enqueue="play">
-              <span class="title">${esc(song.name)}</span>
+              <span class="title">${song.favorite ? `<ha-icon class="fav" icon="mdi:heart" title="${esc(t.favorite_song)}"></ha-icon>` : ""}${esc(song.name)}</span>
               <span class="sub">${esc(sub)}</span>
             </button>
             <button class="icon accent" data-action="play" data-url="${esc(song.url)}" data-enqueue="play" title="${esc(t.play_now)}">
