@@ -194,6 +194,7 @@ const STYLE = `
   .quality[hidden] { display: none; }
   .bar { display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; }
   .speaker { flex: 1; min-width: 0; height: 36px; border: none; background: none; padding: 0 4px; color: var(--secondary-text-color); font-size: 0.9em; text-overflow: ellipsis; cursor: pointer; }
+  .vol { display: contents; }
   .volume { width: 96px; accent-color: var(--primary-color); }
   .icon { width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--secondary-text-color); }
   @media (hover: hover) { .icon:hover { background: var(--secondary-background-color); color: var(--primary-text-color); } }
@@ -270,7 +271,8 @@ const STYLE = `
     .now .controls [data-service="media_play_pause"] { width: 52px; height: 52px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
     .now .controls [data-service="media_play_pause"]:hover { background: var(--primary-color); color: var(--text-primary-color, #fff); filter: brightness(1.1); }
     .bar { flex-wrap: wrap; row-gap: 2px; }
-    .bar .speaker { flex: 1 1 calc(100% - 52px); }
+    .bar .speaker { flex: 1 1 0; }
+    .vol { display: flex; align-items: center; flex: 1 0 100%; }
     .bar .icon[data-volume] { width: 44px; height: 44px; }
     .volume { display: block; flex: 1; width: auto; min-width: 0; }
     .content { max-height: min(var(--apple-music-height, 520px), max(200px, calc(100dvh - 300px))); }
@@ -580,9 +582,11 @@ class AppleMusicCard extends HTMLElement {
         </button>
         ${lineInButton}
         <select class="speaker" aria-label="${esc(t.speaker)}">${options}</select>
-        <button class="icon" data-volume="-1" title="${esc(t.volume_down)}"><ha-icon icon="mdi:volume-minus"></ha-icon></button>
-        <input class="volume" type="range" min="0" max="100" step="0.5" value="${Math.round(this._volume() * 200) / 2}" aria-label="Volume">
-        <button class="icon" data-volume="1" title="${esc(t.volume_up)}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
+        <div class="vol">
+          <button class="icon" data-volume="-1" title="${esc(t.volume_down)}"><ha-icon icon="mdi:volume-minus"></ha-icon></button>
+          <input class="volume" type="range" min="0" max="100" step="0.5" value="${Math.round(this._volume() * 200) / 2}" aria-label="Volume">
+          <button class="icon" data-volume="1" title="${esc(t.volume_up)}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
+        </div>
       </div>`;
     this._slideTitle();
   }
