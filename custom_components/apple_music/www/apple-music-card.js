@@ -148,6 +148,8 @@ const REPEAT_ICONS = { off: "mdi:repeat-off", all: "mdi:repeat", one: "mdi:repea
 const VOLUME_STEP = 0.005;
 // How long a volume that was set counts, before the speaker reports it.
 const VOLUME_PENDING_MS = 2000;
+// The least time between two volumes sent to a speaker while its slider is dragged.
+const VOLUME_SEND_MS = 150;
 // The source Home Assistant's Sonos speakers name their line-in.
 const LINE_IN = "Line-in";
 // How Sonos names Apple Music in what it plays, and the song in it.
@@ -211,6 +213,7 @@ const STYLE = `
   .mixer .member label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .member input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary-color); cursor: pointer; }
   .member-volume { width: 45%; max-width: 200px; accent-color: var(--primary-color); }
+  .volume, .member-volume { touch-action: pan-y; }
   .field .icon { margin-right: -8px; }
   .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fav { --mdc-icon-size: 14px; color: var(--primary-color); margin-right: 4px; vertical-align: -2px; }
@@ -257,7 +260,7 @@ const STYLE = `
   @media (pointer: coarse) {
     .icon, .tab, .speaker, .chip { min-width: 44px; min-height: 44px; }
     .tabs .layout { width: 44px; height: 44px; }
-    .volume { height: 44px; }
+    .volume, .member-volume { height: 44px; }
     .member { min-height: 44px; }
   }
 
@@ -302,6 +305,11 @@ class AppleMusicCard extends HTMLElement {
       },
       true,
     );
+    this.shadowRoot.addEventListener("pointerdown", (ev) => {
+      if (ev.target.type === "range") {
+        this._startDrag();
+      }
+    });
     this._stack = [];
     this._query = "";
     this._tab = "playlist";
@@ -314,6 +322,7 @@ class AppleMusicCard extends HTMLElement {
     this._items = new Map();
     this._cache = new Map();
     this._levels = new Map();
+    this._sending = new Map();
     this._presetList = [];
     this._renderId = 0;
   }
@@ -368,9 +377,38 @@ class AppleMusicCard extends HTMLElement {
     if (first) {
       this._build();
     } else {
-      this._updateSpeakers();
-      this._updatePlayer();
-      this._updateMemberVolumes();
+      this._update();
+    }
+  }
+
+  // Drawing again would take a slider out of the hand that drags it, so that waits.
+  _update() {
+    if (this._dragging) {
+      return;
+    }
+    this._updateSpeakers();
+    this._updatePlayer();
+    this._updateMemberVolumes();
+  }
+
+  // Safari does not focus a slider that is dragged, so the pointer tells. A touch can
+  // be cancelled as a pointer while the slider still follows it, its touchend tells.
+  _startDrag() {
+    this._stopDrag();
+    const drag = new AbortController();
+    this._dragging = drag;
+    const end = () => {
+      drag.abort();
+      // The slider reports its change right after this event.
+      setTimeout(() => {
+        if (this._dragging === drag) {
+          this._dragging = undefined;
+          this._update();
+        }
+      });
+    };
+    for (const type of ["pointerup", "touchend", "touchcancel"]) {
+      window.addEventListener(type, end, { capture: true, signal: drag.signal });
     }
   }
 
@@ -379,8 +417,19 @@ class AppleMusicCard extends HTMLElement {
     return STRINGS[language.split("-")[0]] ?? STRINGS.en;
   }
 
+  // A slider that leaves the page never reports the end of its drag.
+  disconnectedCallback() {
+    this._stopDrag();
+  }
+
+  _stopDrag() {
+    this._dragging?.abort();
+    this._dragging = undefined;
+  }
+
   _build() {
     const t = this._t;
+    this._stopDrag();
     this.style.setProperty("--apple-music-height", this._config.height ?? "520px");
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
@@ -403,6 +452,7 @@ class AppleMusicCard extends HTMLElement {
     player.addEventListener("change", (ev) => this._onPlayerChange(ev));
     const groups = root.querySelector(".groups");
     groups.addEventListener("click", (ev) => this._onGroupsClick(ev));
+    groups.addEventListener("input", (ev) => this._onGroupsInput(ev));
     groups.addEventListener("change", (ev) => this._onGroupsChange(ev));
     this._speakerList = undefined;
     this._playerStates = undefined;
@@ -513,7 +563,7 @@ class AppleMusicCard extends HTMLElement {
       return;
     }
     // Leave the volume alone while it is being dragged.
-    if (this.shadowRoot.activeElement?.classList.contains("volume")) {
+    if (this._dragging || this.shadowRoot.activeElement?.classList.contains("volume")) {
       return;
     }
     this._playerStates = states;
@@ -584,7 +634,7 @@ class AppleMusicCard extends HTMLElement {
         <select class="speaker" aria-label="${esc(t.speaker)}">${options}</select>
         <div class="vol">
           <button class="icon" data-volume="-1" title="${esc(t.volume_down)}"><ha-icon icon="mdi:volume-minus"></ha-icon></button>
-          <input class="volume" type="range" min="0" max="100" step="0.5" value="${Math.round(this._volume() * 200) / 2}" aria-label="Volume">
+          <input class="volume" type="range" min="0" max="100" step="0.5" value="${this._percent(this._volume())}" aria-label="Volume">
           <button class="icon" data-volume="1" title="${esc(t.volume_up)}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
         </div>
       </div>`;
@@ -772,6 +822,34 @@ class AppleMusicCard extends HTMLElement {
     return this._hass.states[id]?.attributes.volume_level ?? 0;
   }
 
+  // A level as the sliders show it, in steps of half a percent.
+  _percent(level) {
+    return Math.round(level * 200) / 2;
+  }
+
+  // A speaker gets one volume at a time, and then the latest one that was asked for,
+  // so a dragged slider does not leave a queue of volumes behind.
+  async _sendVolume(id, level) {
+    this._levels.set(id, { level, time: Date.now() });
+    const busy = this._sending.has(id);
+    this._sending.set(id, level);
+    if (busy) {
+      return;
+    }
+    let sent;
+    do {
+      sent = this._sending.get(id);
+      const pause = new Promise((resolve) => setTimeout(resolve, VOLUME_SEND_MS));
+      try {
+        await this._hass.callService("media_player", "volume_set", { volume_level: sent }, { entity_id: id });
+      } catch (_err) {
+        // Home Assistant shows the error.
+      }
+      await pause;
+    } while (this._sending.get(id) !== sent);
+    this._sending.delete(id);
+  }
+
   // A group's volume is the average of its speakers, like in the Sonos app.
   _volume() {
     const volumes = this._members().map((id) => this._level(id));
@@ -785,8 +863,7 @@ class AppleMusicCard extends HTMLElement {
     for (const id of members) {
       const level = members.length > 1 ? this._level(id) + change : volume;
       const rounded = Math.round(Math.min(1, Math.max(0, level)) * 1000) / 1000;
-      this._levels.set(id, { level: rounded, time: Date.now() });
-      this._hass.callService("media_player", "volume_set", { volume_level: rounded }, { entity_id: id });
+      this._sendVolume(id, rounded);
     }
     this._updateMemberVolumes();
   }
@@ -837,8 +914,8 @@ class AppleMusicCard extends HTMLElement {
         const name = this._name(id);
         const volume =
           mixer && checked
-            ? `<input class="member-volume" type="range" min="0" max="100" data-volume-of="${esc(id)}"
-                value="${Math.round(this._level(id) * 100)}" aria-label="${esc(this._t.volume_of.replace("{speaker}", name))}">`
+            ? `<input class="member-volume" type="range" min="0" max="100" step="0.5" data-volume-of="${esc(id)}"
+                value="${this._percent(this._level(id))}" aria-label="${esc(this._t.volume_of.replace("{speaker}", name))}">`
             : "";
         return `<div class="member">
           <label><input type="checkbox" data-member="${esc(id)}" ${checked ? "checked" : ""} ${alone ? "disabled" : ""}>${esc(name)}</label>
@@ -860,8 +937,7 @@ class AppleMusicCard extends HTMLElement {
     return [this._speakers().join(), this._members().join(), this._presets().map((preset) => preset.name).join()].join("|");
   }
 
-  // The volumes of the speakers follow what the speakers report, but not the one
-  // being dragged.
+  // The volumes of the speakers follow what the speakers report.
   _updateMemberVolumes() {
     const panel = this.shadowRoot.querySelector(".groups");
     if (!panel || panel.hidden) {
@@ -872,21 +948,26 @@ class AppleMusicCard extends HTMLElement {
       return;
     }
     for (const slider of panel.querySelectorAll(".member-volume")) {
-      if (slider !== this.shadowRoot.activeElement) {
-        slider.value = String(Math.round(this._level(slider.dataset.volumeOf) * 100));
-      }
+      slider.value = String(this._percent(this._level(slider.dataset.volumeOf)));
+    }
+  }
+
+  // The speaker follows its slider while it is dragged, and so does the volume of the group.
+  _onGroupsInput(ev) {
+    const speaker = ev.target.dataset.volumeOf;
+    if (!speaker) {
+      return;
+    }
+    this._sendVolume(speaker, Number(ev.target.value) / 100);
+    const volume = this.shadowRoot.querySelector(".volume");
+    if (volume) {
+      volume.value = String(this._percent(this._volume()));
     }
   }
 
   async _onGroupsChange(ev) {
-    const speaker = ev.target.dataset.volumeOf;
-    if (speaker) {
-      const level = Number(ev.target.value) / 100;
-      this._levels.set(speaker, { level, time: Date.now() });
-      this._hass.callService("media_player", "volume_set", { volume_level: level }, { entity_id: speaker });
-      ev.target.blur();
-      this._playerStates = undefined;
-      this._updatePlayer();
+    // The volume of a speaker was sent while its slider moved.
+    if (ev.target.dataset.volumeOf) {
       return;
     }
     const id = ev.target.dataset.member;
